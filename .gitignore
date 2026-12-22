@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+.ruff_cache/
+.pytest_cache/
+~$*
+*.docx
+!examples/formatted.docx
+*.pdf
+*.zip
+scratch/
+work/
+outputs/

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Paper Formatting Assistant"
+  short_description: "论文排版助手，按学校或期刊规范排版 Word 稿件并修复原生上下标"
+  default_prompt: "请用 $paper-formatting-assistant 排版这篇论文，优先采用我提供的学校或期刊规范，未提供时用默认规范，修复上下标并另存 Word。"

@@ -1,0 +1,154 @@
+{
+  "name": "双栏期刊演示（虚构示例）",
+  "source": "仅供演示参数和分节，使用时换成目标刊物实际要求。",
+  "page": {
+    "width_mm": 215.9,
+    "height_mm": 279.4,
+    "top_mm": 20,
+    "bottom_mm": 20,
+    "left_mm": 19,
+    "right_mm": 19,
+    "columns": 1
+  },
+  "sections": {
+    "2": {
+      "columns": 2,
+      "gap_mm": 7
+    }
+  },
+  "style_map": {
+    "Paper Author": "author",
+    "Institute": "affiliation"
+  },
+  "roles": {
+    "title": {
+      "latin": "黑体",
+      "size_pt": 17,
+      "clear_borders": true,
+      "color": "000000",
+      "align": "center",
+      "before_pt": 0,
+      "after_pt": 6,
+      "line_multiple": 1,
+      "first_line_pt": 0,
+      "bold": true,
+      "keep_next": true
+    },
+    "author": {
+      "latin": "Times New Roman",
+      "size_pt": 11,
+      "color": "000000",
+      "align": "center",
+      "before_pt": 0,
+      "after_pt": 3,
+      "line_multiple": 1,
+      "first_line_pt": 0
+    },
+    "affiliation": {
+      "latin": "Times New Roman",
+      "size_pt": 9,
+      "color": "000000",
+      "align": "center",
+      "before_pt": 0,
+      "after_pt": 6,
+      "line_multiple": 1,
+      "first_line_pt": 0
+    },
+    "abstract_heading": {
+      "latin": "Times New Roman",
+      "size_pt": 10,
+      "color": "000000",
+      "align": "left",
+      "before_pt": 6,
+      "after_pt": 3,
+      "line_multiple": 1,
+      "first_line_pt": 0,
+      "bold": true
+    },
+    "abstract": {
+      "latin": "Times New Roman",
+      "size_pt": 10,
+      "color": "000000",
+      "align": "justify",
+      "before_pt": 0,
+      "after_pt": 3,
+      "line_multiple": 1.15,
+      "first_line_pt": 0
+    },
+    "keywords": {
+      "latin": "Times New Roman",
+      "size_pt": 10,
+      "color": "000000",
+      "align": "left",
+      "before_pt": 0,
+      "after_pt": 9,
+      "line_multiple": 1,
+      "first_line_pt": 0
+    },
+    "h1": {
+      "latin": "黑体",
+      "size_pt": 11,
+      "color": "000000",
+      "align": "left",
+      "before_pt": 6,
+      "after_pt": 3,
+      "line_multiple": 1,
+      "first_line_pt": 0,
+      "bold": true,
+      "keep_next": true
+    },
+    "body": {
+      "latin": "Times New Roman",
+      "size_pt": 10,
+      "color": "000000",
+      "align": "justify",
+      "before_pt": 0,
+      "after_pt": 6,
+      "line_multiple": 1.15,
+      "first_line_pt": 0
+    },
+    "table_caption": {
+      "latin": "Times New Roman",
+      "size_pt": 9,
+      "color": "000000",
+      "align": "center",
+      "before_pt": 4,
+      "after_pt": 2,
+      "line_multiple": 1,
+      "first_line_pt": 0
+    },
+    "table": {
+      "latin": "Times New Roman",
+      "size_pt": 9,
+      "color": "000000",
+      "align": "center",
+      "before_pt": 0,
+      "after_pt": 0,
+      "line_multiple": 1,
+      "first_line_pt": 0
+    },
+    "reference_heading": {
+      "latin": "黑体",
+      "size_pt": 11,
+      "color": "000000",
+      "align": "left",
+      "before_pt": 8,
+      "after_pt": 4,
+      "line_multiple": 1,
+      "first_line_pt": 0,
+      "bold": true
+    },
+    "reference": {
+      "latin": "Times New Roman",
+      "size_pt": 9,
+      "align": "left",
+      "hanging_pt": 12,
+      "left_pt": 12,
+      "line_multiple": 1
+    }
+  },
+  "manual_checks": [
+    "确认标题和摘要通栏，正文双栏。",
+    "核对参考文献体例及引用次序。"
+  ]
+}
