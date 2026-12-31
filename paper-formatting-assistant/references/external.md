@@ -9,6 +9,8 @@
 
 ## 从 Word 模板取证
 
+若需绘图，先查目标规范的单栏与通栏宽度、最小文字尺寸、线宽、配色、分辨率、文件格式和图题位置，按 [Python 绘图与插图](figures.md) 作图。外部规则的 `figure_caption` 只管 Word 图题，`paper.py` 不会修改图片内部的字体或坐标轴。
+
 ```bash
 python -B scripts/template_info.py 模板.docx --report 模板证据.json
 ```

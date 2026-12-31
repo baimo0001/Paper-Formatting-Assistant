@@ -1,8 +1,8 @@
 # Paper Formatting Assistant · 论文排版助手
 
-一个用于 Word 论文的 Codex Skill。把 `CO₂` 中的特殊字符 `₂` 换成普通数字 `2`，再应用 Word 原生下标。离子电荷、单位指数也能直接选中、修改和取消上下标。支持按照学校或期刊规范整理全文，也可以只做检查。
+一个用于 Word 论文的 Codex Skill。按学校或期刊规范排版，修复原生上下标，用 Python 绘制论文插图。处理 `CO₂` 时，将特殊字符 `₂` 换成普通数字 `2`，再应用 Word 下标。离子电荷和单位指数也能直接选中、修改和取消上下标。
 
-[查看技能说明](paper-formatting-assistant/SKILL.md) · [下载 Word 实测样稿](https://github.com/baimo0001/Paper-Formatting-Assistant/raw/refs/heads/main/examples/formatted.docx) · [查看外部规范示例](paper-formatting-assistant/references/journal-example.json)
+[下载 Skill](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/latest/download/paper-formatting-assistant.zip) · [查看技能说明](paper-formatting-assistant/SKILL.md) · [上下标样稿](examples/formatted.docx) · [绘图样稿](examples/mixing-demo.docx) · [外部规范示例](paper-formatting-assistant/references/journal-example.json)
 
 ## 在 Word 里验证效果
 
@@ -35,6 +35,28 @@
 - **使用默认规范**　`$paper-formatting-assistant 请给论文排版，重点复核英文标题、正文、化学式和单位，列出需要我确认的地方。`
 - **按投稿指南排版**　`$paper-formatting-assistant 请按照附件中的投稿指南和 Word 模板排版，保留引文域和作者信息，另存为投稿版。`
 - **只检查**　`$paper-formatting-assistant 根据附件检查版式和上下标，列出段落位置与依据，先不改文件。`
+- **绘制论文插图**　`$paper-formatting-assistant 请用附件数据绘制浓度随时间变化的曲线，按论文栏宽插入 Word，附上绘图源码和矢量图。`
+
+## 用 Python 绘制论文插图
+
+所有新绘和重绘的插图都由 Python 代码生成，包括数据图、流程图和原理示意图。技能不调用 AI 生图工具。已有照片和实验原图保留，缺少原始数据时不自动补造。仅运行 `paper.py format` 时不会自动制图。
+
+内置工具可从两个数值列绘制散点图或折线图，按实际栏宽输出 600 dpi PNG 和矢量 PDF，也支持 SVG、TIFF。图内中英文默认使用宋体和 Times New Roman，上下标用 MathText。图题在 Word 中独立可编辑。可按投稿要求修改尺寸、分辨率和字体。
+
+从仓库根目录安装依赖后，运行下列命令可生成混合槽示意图、理论浓度曲线和一页 Word 样稿。示例参数均为演示假设，需要本机具备宋体和 Times New Roman。
+
+```bash
+python -m pip install -r requirements.txt
+python examples/make_figures.py outputs/mixing-demo
+```
+
+[查看 Python 绘图指南和 CSV 命令](paper-formatting-assistant/references/figures.md) · [查看示例源码](examples/make_figures.py) · [下载绘图样稿](https://github.com/baimo0001/Paper-Formatting-Assistant/raw/refs/heads/main/examples/mixing-demo.docx)
+
+<details>
+<summary>展开查看混合槽示意图和浓度曲线在 Word 中的排版</summary>
+
+![恒容混合槽进出流与两条理论浓度曲线](examples/mixing-preview.png)
+</details>
 
 ## 规范如何选择
 
@@ -46,7 +68,7 @@
 
 ## 不使用 Skill 也能运行
 
-在仓库根目录运行以下命令。处理已有 DOCX 只需 `lxml`。生成样稿、新写论文段落或运行测试还需 `python-docx`。脚本拒绝覆盖原稿和已存在的输出文件。
+在仓库根目录运行以下命令。处理已有 DOCX 只需 `lxml`。生成样稿和新写论文段落还需 `python-docx`，绘图另需 `matplotlib`。运行全部测试请安装依赖清单中的所有软件包。脚本拒绝覆盖原稿和已存在的输出文件。
 
 ```bash
 python -m pip install -r requirements.txt

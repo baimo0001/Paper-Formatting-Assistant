@@ -7,6 +7,7 @@ __pycache__/
 ~$*
 *.docx
 !examples/formatted.docx
+!examples/mixing-demo.docx
 *.pdf
 *.zip
 scratch/

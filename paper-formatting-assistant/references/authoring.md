@@ -1,6 +1,6 @@
 # 生成新段落时直接写入 Word 格式
 
-使用 `python-docx`。将本技能 `scripts/` 加入 Python 模块搜索路径即可导入 `author.py`。以下片段演示默认版式的新正文。若有外部规范，按实际模板设置标题、栏宽、编号等。已有稿件用 `paper.py` 定点处理，不要重建原稿。
+使用 `python-docx`。将本技能 `scripts/` 加入 Python 模块搜索路径即可导入 `author.py`。以下片段演示默认版式的新正文。若有外部规范，按实际模板设置标题、栏宽、编号等。已有稿件用 `paper.py` 定点处理，不要重建原稿。需要绘制插图时，按 [Python 绘图与插图](figures.md) 运行作图代码，再用 `add_figure` 插入图片与独立图题。
 
 ```python
 from docx import Document
