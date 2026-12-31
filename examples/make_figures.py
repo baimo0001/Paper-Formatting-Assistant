@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from docx import Document
-from matplotlib.patches import FancyArrowPatch, Rectangle
+from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "paper-formatting-assistant" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -25,16 +25,19 @@ def concentration(t, q):
     return C0 * math.exp(-q * t / VOLUME)
 
 
-def schematic():
+def schematic(design):
     fig = canvas(146.6, 43, layout="none")
     ax = fig.add_axes((0, 0, 1, 1))
     ax.set(xlim=(0, 146.6), ylim=(0, 43), aspect="equal")
     ax.axis("off")
+    ink = "#263D4A"
+    water = design.colors[0]
+    solution = design.colors[2]
 
-    def line(xs, ys, **kw):
-        ax.plot(xs, ys, color="black", solid_capstyle="round", **kw)
+    def line(xs, ys, width, color=ink):
+        ax.plot(xs, ys, color=color, linestyle="solid", lw=width, solid_joinstyle="round")
 
-    def arrow(start, end):
+    def arrow(start, end, color):
         ax.add_patch(
             FancyArrowPatch(
                 start,
@@ -42,56 +45,100 @@ def schematic():
                 arrowstyle="-|>",
                 shrinkA=0,
                 shrinkB=0,
-                mutation_scale=11,
-                lw=1.2,
-                color="black",
+                mutation_scale=12,
+                lw=1.35,
+                color=color,
             )
         )
 
-    # Tank, liquid surface, stirrer and inlet / outlet. Coordinates are millimetres.
-    ax.add_patch(Rectangle((46, 4), 54, 22, facecolor="#f0f0f0", edgecolor="none"))
-    line([46, 46, 100, 100], [33, 4, 4, 33], lw=1.25)
-    line([46, 100], [26, 26], lw=0.75)
-    ax.add_patch(Rectangle((69, 34), 8, 7, fill=False, lw=1))
-    line([73, 73], [34, 12], lw=1.0)
-    line([65, 73, 81], [14, 12, 14], lw=1.8)
-    line([15, 55, 55], [37, 37, 32], lw=1.2)
-    arrow((55, 33), (55, 27.5))
-    arrow((100, 11), (132, 11))
-    ax.text(30.5, 28, "清水入口", ha="center")
-    ax.text(30.5, 20, r"$Q$,  $c_{\mathrm{in}}=0$", ha="center")
-    ax.text(115.5, 24, "溶液出口", ha="center")
-    ax.text(115.5, 16, r"$Q$,  $c(t)$", ha="center")
-    ax.text(73, 37.4, "M", ha="center", va="center", size=10)
-    ax.text(59.5, 18.8, rf"$V={VOLUME:g}$ L", ha="center")
-    ax.text(87, 18.8, r"$c(t)$", ha="center")
+    # A section through a constant-volume stirred tank. Distances are in page millimetres.
+    ax.add_patch(Rectangle((46, 4), 54, 22, facecolor="#E3F3F3", edgecolor="none"))
+    line([46, 100], [26, 26], 0.8, solution)
+    line([46, 46, 100, 100], [33, 4, 4, 33], 1.2)
+    ax.add_patch(Rectangle((68, 33), 10, 8, facecolor="#ECF0F3", edgecolor=ink, lw=1.0))
+    line([73, 73], [33, 12], 1.2)
+    for direction in (-1, 1):
+        blade = [(73 + direction * x, y) for x, y in [(0, 11), (0, 13), (8, 14.5), (8, 11.5)]]
+        ax.add_patch(Polygon(blade, color=ink, linewidth=0))
+    # Inlet and outlet. The fill and outlet use the same hue for the well-mixed solution.
+    line([14, 55, 55], [37, 37, 33], 1.35, water)
+    arrow((55, 33.2), (55, 27.3), water)
+    arrow((100, 11), (132, 11), solution)
+    ax.text(30, 28, "清水入口", ha="center")
+    ax.text(30, 20, r"$Q$,  $c_{\mathrm{in}}=0$", ha="center")
+    ax.text(116, 24, "溶液出口", ha="center")
+    ax.text(116, 16, r"$Q$,  $c(t)$", ha="center")
+    ax.text(73, 37, "M", ha="center", va="center", size=10)
+    ax.text(59.5, 18.5, rf"$V={VOLUME:g}$ L", ha="center")
+    ax.text(87, 18.5, r"$c(t)$", ha="center")
     return fig
 
 
-def curves():
-    fig = canvas(146.6, 69)
-    ax = fig.subplots()
+def draw_model(ax, design, *, compact=False):
     times = [i / 10 for i in range(301)]
-    for q, ls in zip(FLOWS, ["-", (0, (5, 3))], strict=True):
+    for i, q in enumerate(FLOWS):
         concentrations = [concentration(t, q) for t in times]
-        ax.plot(times, concentrations, ls=ls, color="black", lw=1.2, label=rf"$Q = {q:g}$ L·min$^{{-1}}$")
+        ax.plot(times, concentrations, **design.series(i), label=rf"$Q = {q:g}$ L·min$^{{-1}}$")
     ax.set(
         xlim=(0, 30),
         ylim=(0, 1.03),
-        xticks=list(range(0, 31, 5)),
+        xticks=list(range(0, 31, 10 if compact else 5)),
         yticks=[i / 5 for i in range(6)],
         xlabel=r"时间 $t$ / min",
-        ylabel=r"示踪剂浓度 $c$ / (mmol·L$^{-1}$)",
     )
-    ax.legend(loc="upper right", handlelength=3.2)
+    ax.legend(loc="upper right", handlelength=2.3 if compact else 3.2, borderaxespad=0.3)
+
+
+def curves(design):
+    fig = canvas(146.6, 69)
+    ax = fig.subplots()
+    draw_model(ax, design)
+    ax.set_ylabel(r"示踪剂浓度 $c$ / (mmol·L$^{-1}$)")
+    # Highlight the two calculated values discussed below the figure.
+    t = 10
+    values = [concentration(t, q) for q in FLOWS]
+    ax.vlines(t, 0, max(values), color="#797979", lw=0.7, linestyles="dotted")
+    for i, value in enumerate(values):
+        ax.plot(
+            [t], [value], **design.series(i, kind="scatter"), markerfacecolor="white", markeredgewidth=1.1
+        )
+        ax.annotate(
+            f"{value:.3f}", (t, value), xytext=(7, 2), textcoords="offset points", ha="left", va="bottom"
+        )
+    return fig
+
+
+def comparison():
+    # Each panel uses identical data and scales. The third applies explicit overrides.
+    variants = [
+        ("默认配色", {}),
+        ("黑白印刷", {"style": "mono"}),
+        (
+            "自定义配色",
+            {"colors": ["#7541A9", "#007F73"], "linestyles": ["dashdot", "solid"], "grid": "y"},
+        ),
+    ]
+    fig = canvas(206, 70)
+    fig.get_layout_engine().set(w_pad=0.09, h_pad=0.09, wspace=0.09)
+    panels = fig.subplots(1, 3, sharey=True)
+    for key, ax, (title, options) in zip("abc", panels, variants, strict=True):
+        with paper_style(size_pt=9, **options) as design:
+            if "grid" in options:
+                ax.grid(True, axis=options["grid"])
+            draw_model(ax, design, compact=True)
+            ax.set_title(key, loc="left", size=11, weight="bold", pad=7)
+            ax.set_title(title, size=10.5, pad=7)
+    panels[0].set_ylabel(r"浓度 $c$ / (mmol·L$^{-1}$)")
     return fig
 
 
 def make_demo(folder):
     folder.mkdir(parents=True, exist_ok=False)
-    with paper_style():
-        fl = export(schematic(), folder / "fig-1-1", formats=("png", "pdf", "svg"))
-        gr = export(curves(), folder / "fig-1-2", formats=("png", "pdf", "svg"))
+    with paper_style() as design:
+        fl = export(schematic(design), folder / "fig-1-1", formats=("png", "pdf", "svg"))
+        gr = export(curves(design), folder / "fig-1-2", formats=("png", "pdf", "svg"))
+    with paper_style(size_pt=9):
+        export(comparison(), folder / "style-comparison", dpi=210)
     doc = Document()
     doc.core_properties.author = ""
     doc.core_properties.title = "恒容混合槽中示踪剂的洗出过程"
@@ -128,7 +175,7 @@ def make_demo(folder):
     for name, tail in [
         ("Q", " 为体积流量，"),
         ("V", " 为液体体积，"),
-        ("t", " 为冲洗时间。图1-2 为理论曲线，参数仅用于演示。"),
+        ("t", " 为冲洗时间。图1-2 为理论曲线，空心标记表示冲洗 10 min 时的计算值。参数仅用于演示。"),
     ]:
         math_inline(p, term(name))
         p.add_run(tail)

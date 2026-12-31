@@ -2,6 +2,20 @@
 
 先确定图要说明什么、原始依据、最终栏宽和投稿限制。新绘和重绘均运行 Python 代码。禁止向图像生成模型发出绘图请求，禁止把生成图作为背景或素材后用 Python 转存。只调整已有图片的尺寸、位置和图题时保留原图。
 
+## 先定风格
+
+1. 提取用户本次指定的色号、样图、标记、字体、版芯和输出格式。只指定某一项就只覆盖该项。参考图只用于分析视觉属性，图形仍从本稿数据与关系重新绘制。指定色较浅时保留色值，提示对比度风险，可用深色描边、不同点形或直接标注辅助阅读。
+2. 其余项目按目标刊物、学校或模板执行，再与文稿已有图保持一致。若与用户明确指定的效果有冲突，按用户要求绘制并说明偏离条款。用户要求严格投稿时，查该刊当前相关稿型和阶段的正式指南。
+3. 没有其他要求时用 `journal`。视觉取舍参考 [Nature 制图规范](https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/)、[Nature 分图组合与导出](https://research-figure-guide.nature.com/figures/building-and-exporting-figure-panels/) 和 [Science 初投稿指南](https://www.science.org/content/page/instructions-preparing-initial-manuscript)。内置颜色、尺寸和线宽均为本工具的设计选择。仅参考风格时保留本稿的中英文字体。
+
+### 让读者在最终栏宽下读清图
+
+- 先用一句话确定比较对象。整篇固定组名、颜色、线型和点形的对应关系。默认蓝 `#185FA0`、橙 `#CE581B`，需要时再用青绿 `#007D74`、紫 `#8055A5`、赭黄 `#9C7100` 和莓红 `#AB4270`。只用所需的颜色，多组难以区分时拆成对齐的小图。避免只靠红绿区分。
+- 白底、黑字、简洁轴线、向外的主刻度。默认去掉上右边框和网格。需要读数时加少量浅灰参考线。标签就近放在空白处，图例顺序对应图中数据。避免阴影、立体装饰、重复图题和过密小数。
+- 散点用不同点形，连续曲线用不同线型。用空心标记强调特定计算点时在图注或正文解释。柱形长度表示数值时从零起，黑白印刷加边线或纹理。误差线注明统计量、样本数和区间含义。
+- 连续量热图选亮度有序的色图，如 `viridis`。有正负意义的偏差图可用以零为中心的发散色图。可比面板统一归一化范围，标明色标和单位，缺失值与零值分开。避免用彩虹色制造假分界。
+- 流程图和示意图对齐节点，统一箭头、描边与留白，尽量避免交叉。组合图按阅读顺序排布，按规范统一分图标号位置。可比数据尽量共享坐标和图例，不强求不同量纲共用坐标。
+
 ## 输入与图型
 
 | 需求 | 执行方式 | 核对重点 |
@@ -26,14 +40,40 @@ python -B scripts/figures.py data.csv --x time --y concentration \
   --formats png pdf --out figures/fig-1-1
 ```
 
-- 默认散点，`--kind line` 按文件顺序连接。数值列缺失、非有限、列名重复时停止并定位问题。多系列、分类轴或有缺测的序列另写 Python 脚本，避免跨缺测连线。
+同一横坐标可带多个同量纲数值列。以下命令演示按用户要求采用紫色点划线和青绿色实线，保留横向辅助线。
+
+```bash
+python -B scripts/figures.py model.csv --x time --y model_a model_b \
+  --labels '模型 A' '模型 B' --kind curve --colors '#7541A9' '#007F73' \
+  --linestyles dashdot solid --grid y --xlabel '时间 $t$ / min' \
+  --ylabel '浓度 $c$ / (mmol·L$^{-1}$)' --out figures/fig-1-2
+```
+
+- 默认散点。`--kind line` 带点形，`--kind curve` 无点形，均按文件顺序连接，不插值、不平滑。缺列、非有限值或重名列会报错。复杂缺测另写 Python 脚本，避免跨缺测连线。
+- `--style journal` 为默认，`--style mono` 用于黑白印刷。`--colors`、`--linestyles`、`--markers` 分别覆盖对应属性，按给定顺序循环。`--linewidth`、`--marker-size` 单位为磅。`--grid` 可选 `none`、`x`、`y`、`both`。有多个系列时自动显示图例，`--labels` 需与列数相同。
 - 默认正文宽 146.6 mm，图内五号 10.5 磅，中文宋体，西文 Times New Roman。双栏稿取实际栏宽。按规范用 `--width-mm`、`--height-mm`、`--size-pt`、`--latin` 和 `--east-asia` 覆盖。纯西文图可传 `--east-asia ''`。字体缺失时从已安装的字体目录加载，必要时在脚本里用 `font_manager.fontManager.addfont` 注册合法可用的字体，不能默默换字体。
 - 默认白底、黑色文字，使用线型或标记区分系列。坐标轴标明变量和单位，刻度不得误导。图内上下标用 Matplotlib MathText，例如 `r"SO$_{4}^{2-}$"`、`r"m$^{2}$"`，避免把整句中文放入数学模式。图题、正文仍用 Word 原生上下标。
 - 工具默认导出 600 dpi PNG 与矢量 PDF，也支持 SVG、TIFF。600 dpi 为工具默认值。按目标指南调整，不用上采样充当高分辨率。PNG 适合内嵌 Word，另存矢量图供投稿。无需在图内重复图号和长图题。
 
 ## 自定义 Python 与插入 Word
 
-将本技能的 `scripts` 目录加入模块搜索路径。在 `paper_style` 上下文中完成绘图和导出。以下代码只展示一段简单的有向关系，替换为文稿里的实际节点和连接。
+将本技能的 `scripts` 目录加入模块搜索路径。在 `paper_style` 上下文中完成绘图和导出。把同一研究对象的索引固定下来，某一张图少一组时其余组不换色。可将 `style="journal"` 改为 `style="mono"`，或传入 `colors=["#7541A9", "#007F73"]` 等本稿指定属性。
+
+```python
+from figures import canvas, export, paper_style
+
+# time、control、trial 来自已核对的原始表格
+with paper_style(style="journal") as design:
+    fig = canvas()
+    ax = fig.subplots()
+    for i, (name, y) in enumerate([("对照组", control), ("试验组", trial)]):
+        ax.plot(time, y, label=name, **design.series(i, kind="scatter"))
+    ax.set(xlabel=r"时间 $t$ / min", ylabel=r"浓度 $c$ / (mmol·L$^{-1}$)")
+    ax.legend()
+    export(fig, "figures/groups")
+```
+
+以下代码展示一段简单的有向关系，替换为文稿里的实际节点和连接。
 
 ```python
 from figures import canvas, export, paper_style
@@ -60,5 +100,5 @@ add_figure(doc, paths["png"], "图1-1　流程示意图", width_mm=120,
 ## 复核与交付
 
 1. 用实际输入从干净目录重跑脚本，确认能生成目标文件。核对图上若干点、坐标范围、单位与计算结果，或核对每条流程连线。检查缺字、遮挡、图例、边界与长标签。
-2. 按绘图时的物理宽度插入 Word，检查图题同页、图文引用与编号、有效分辨率及双栏缩放。使用实际预览检查，不能只检查文件存在。
+2. 按成稿尺寸预览原图和灰度效果，核对点形、线型、色标、字号、分图间距和用户指定色号。弱对比提示仅检查数据颜色与白底，仍要人工检查相邻颜色和遮挡。若难以辨认，先调整标记、留白、布局或分图，再导出复核。按绘图时的物理宽度插入 Word，检查图题同页、图文引用与编号、有效分辨率及双栏缩放。
 3. 一并交付实际使用的 `.py`、运行命令、依赖、必要的输入映射和成图。若直接使用 CLI，记录完整参数。引用用户私有数据用相对路径，未经许可不上传原始数据、稿件或研究图。

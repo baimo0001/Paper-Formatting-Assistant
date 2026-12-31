@@ -16,7 +16,7 @@ SCRIPTS = ROOT / "paper-formatting-assistant" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 from author import add_figure
-from figures import canvas, export, paper_style, read_xy
+from figures import canvas, export, paper_style, read_columns, read_xy
 
 
 def sample_style():
@@ -48,6 +48,140 @@ class FigureTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 self.data.write_text(data, encoding="utf-8")
                 read_xy(self.data, "t", "c")
+
+    def test_default_cycle_and_context_restore(self):
+        initial = mpl.rcParams["axes.prop_cycle"]
+        with sample_style() as design:
+            ax = canvas().subplots()
+            lines = [ax.plot([0, 1], [i, i + 1])[0] for i in range(2)]
+            self.assertEqual([line.get_color() for line in lines], ["#185fa0", "#ce581b"])
+            self.assertEqual([line.get_linestyle() for line in lines], ["-", "--"])
+            self.assertFalse(ax.spines["right"].get_visible())
+            self.assertFalse(any(line.get_visible() for line in ax.get_ygridlines()))
+            self.assertEqual(design.series(4), design.series(4, kind="curve"))
+            self.assertEqual(design.series(4)["marker"], "none")
+            self.assertEqual(design.series(1, kind="scatter")["linestyle"], "none")
+            self.assertEqual(len(set(design.markers)), len(design.colors))
+            self.assertEqual(mpl.rcParams["image.cmap"], "viridis")
+        self.assertEqual(mpl.rcParams["axes.prop_cycle"], initial)
+
+    def test_monochrome_keeps_line_and_point_distinctions(self):
+        with paper_style(latin="DejaVu Serif", east_asia=None, style="mono") as design:
+            ax = canvas().subplots()
+            for i in range(6):
+                spec = design.series(i, kind="line")
+                self.assertEqual(len(set(mpl.colors.to_rgb(spec["color"]))), 1)
+                ax.plot([0, 1], [i, i], **spec)
+            self.assertEqual(len(set(design.linestyles)), 6)
+            self.assertEqual(len({line.get_marker() for line in ax.lines}), 6)
+            self.assertEqual(mpl.rcParams["image.cmap"], "Greys")
+            export(ax.figure, self.stem, formats=("svg",))
+
+    def test_custom_styles_take_precedence(self):
+        with paper_style(
+            latin="DejaVu Serif",
+            east_asia=None,
+            style="mono",
+            colors=["#7541A9", "#007F73"],
+            markers=["D", "^"],
+            linestyles=["dashdot", "solid"],
+            grid="y",
+            linewidth=1.8,
+            marker_size=4,
+        ) as design:
+            ax = canvas().subplots()
+            line = ax.plot([0, 1], [0, 1], **design.series(0, kind="line"))[0]
+            self.assertEqual(line.get_color(), "#7541a9")
+            self.assertEqual(line.get_linestyle(), "-.")
+            self.assertEqual(line.get_marker(), "D")
+            self.assertEqual(line.get_markersize(), 4)
+            self.assertEqual(line.get_linewidth(), 1.8)
+            self.assertTrue(all(line.get_visible() for line in ax.get_ygridlines()))
+            self.assertFalse(any(line.get_visible() for line in ax.get_xgridlines()))
+            self.assertEqual(design.series(1, color="navy")["color"], "navy")
+            self.assertEqual(design.series(0), design.series(2))
+
+    def test_weak_contrast_is_reported_without_recoloring(self):
+        with (
+            self.assertWarnsRegex(UserWarning, "对比"),
+            paper_style(latin="DejaVu Serif", east_asia=None, colors=["#FFEEBB"]) as design,
+        ):
+            self.assertEqual(design.series(0)["color"], "#ffeebb")
+
+    def test_reject_invalid_style(self):
+        for kw in (
+            {"colors": []},
+            {"colors": ["bad-color"]},
+            {"colors": ["none"]},
+            {"grid": "fake"},
+            {"markers": ["invalid"]},
+            {"linewidth": -1},
+            {"marker_size": 0},
+            {"style": "invalid"},
+        ):
+            with (
+                self.subTest(kw=kw),
+                self.assertRaises(ValueError),
+                paper_style(latin="DejaVu Serif", east_asia=None, **kw),
+            ):
+                pass
+
+    def test_validate_all_series(self):
+        self.data.write_text("t,a,b\n2,1,4\n1,3,5\n1,3,7\n", encoding="utf-8")
+        self.assertEqual(read_columns(self.data, "t", ["b", "a"]), ([2, 1, 1], [4, 5, 7], [1, 3, 3]))
+        with self.assertRaises(ValueError):
+            read_columns(self.data, "t", ["a", "a"])
+        self.data.write_text("t,a,b\n2,1,4\n1,3,NaN\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "第 3 行"):
+            read_columns(self.data, "t", ["a", "b"])
+
+    def test_multi_csv_cli_custom_legend_and_export(self):
+        self.data.write_text("t,a,b\n0,1,2\n1,0.5,0.7\n", encoding="utf-8")
+        cmd = [
+            sys.executable,
+            "-B",
+            str(SCRIPTS / "figures.py"),
+            str(self.data),
+            "--x",
+            "t",
+            "--y",
+            "a",
+            "b",
+            "--xlabel",
+            "t",
+            "--ylabel",
+            "c",
+            "--latin",
+            "DejaVu Serif",
+            "--east-asia",
+            "",
+            "--formats",
+            "svg",
+            "--kind",
+            "line",
+            "--style",
+            "mono",
+            "--colors",
+            "#7541A9",
+            "#007F73",
+            "--markers",
+            "D",
+            "^",
+            "--linestyles",
+            "dashdot",
+            "solid",
+            "--out",
+            str(self.stem),
+            "--labels",
+            "Control",
+        ]
+        bad = subprocess.run(cmd, capture_output=True, check=False)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertFalse(self.stem.with_suffix(".svg").exists())
+        subprocess.run([*cmd, "Trial"], capture_output=True, check=True)
+        svg = self.stem.with_suffix(".svg").read_text(encoding="utf-8")
+        for expected in ["#7541a9", "#007f73", "Control", "Trial", "stroke-dasharray"]:
+            self.assertIn(expected, svg)
 
     def test_number_of_pixels_and_vector_outputs(self):
         initial = mpl.rcParams["font.family"].copy()

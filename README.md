@@ -36,12 +36,19 @@
 - **按投稿指南排版**　`$paper-formatting-assistant 请按照附件中的投稿指南和 Word 模板排版，保留引文域和作者信息，另存为投稿版。`
 - **只检查**　`$paper-formatting-assistant 根据附件检查版式和上下标，列出段落位置与依据，先不改文件。`
 - **绘制论文插图**　`$paper-formatting-assistant 请用附件数据绘制浓度随时间变化的曲线，按论文栏宽插入 Word，附上绘图源码和矢量图。`
+- **指定图形风格**　`$paper-formatting-assistant 请把对照组画成紫色点划线，试验组用青绿色实线。所有子图的颜色和图例顺序一致，保留浅灰色横向网格。`
 
 ## 用 Python 绘制论文插图
 
 所有新绘和重绘的插图都由 Python 代码生成，包括数据图、流程图和原理示意图。技能不调用 AI 生图工具。已有照片和实验原图保留，缺少原始数据时不自动补造。仅运行 `paper.py format` 时不会自动制图。
 
-内置工具可从两个数值列绘制散点图或折线图，按实际栏宽输出 600 dpi PNG 和矢量 PDF，也支持 SVG、TIFF。图内中英文默认使用宋体和 Times New Roman，上下标用 MathText。图题在 Word 中独立可编辑。可按投稿要求修改尺寸、分辨率和字体。
+**绘图优先采用你指定的风格。** 其余细节按投稿指南、学校模板和同稿已有配图处理。没有特别要求时，默认参考 [Nature](https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/) 和 [Science](https://www.science.org/content/page/instructions-preparing-initial-manuscript) 的可读性建议，使用白底黑字、简洁坐标轴、少量颜色和可区分的线型或标记。配色由本项目选定。正式投稿时仍需按目标刊物逐项核对。
+
+下图用同一组理论数据展示三种效果。左图为默认蓝橙配色，中图适合黑白印刷，右图指定了紫色、青绿色、线型和横向网格。
+
+![同一组理论曲线的默认、黑白及用户指定风格](examples/style-comparison.png)
+
+内置工具可从一列横坐标和多列同量纲数据绘制散点图、折线图或曲线。默认 `--style journal`，黑白印刷用 `--style mono`，还可单独指定颜色、线型、点形、线宽和网格。按实际栏宽输出 600 dpi PNG 和矢量 PDF，也支持 SVG、TIFF。图内中文默认使用宋体，西文默认使用 Times New Roman，上下标用 MathText。图题在 Word 中独立可编辑。
 
 从仓库根目录安装依赖后，运行下列命令可生成混合槽示意图、理论浓度曲线和一页 Word 样稿。示例参数均为演示假设，需要本机具备宋体和 Times New Roman。
 
@@ -50,7 +57,7 @@ python -m pip install -r requirements.txt
 python examples/make_figures.py outputs/mixing-demo
 ```
 
-[查看 Python 绘图指南和 CSV 命令](paper-formatting-assistant/references/figures.md) · [查看示例源码](examples/make_figures.py) · [下载绘图样稿](https://github.com/baimo0001/Paper-Formatting-Assistant/raw/refs/heads/main/examples/mixing-demo.docx)
+[查看 Python 绘图指南和 CSV 命令](paper-formatting-assistant/references/figures.md) · [查看示例源码](examples/make_figures.py) · [下载绘图示例包](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/latest/download/python-figure-example.zip) · [下载绘图样稿](https://github.com/baimo0001/Paper-Formatting-Assistant/raw/refs/heads/main/examples/mixing-demo.docx)
 
 <details>
 <summary>展开查看混合槽示意图和浓度曲线在 Word 中的排版</summary>

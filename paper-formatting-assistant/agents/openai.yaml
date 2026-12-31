@@ -1,4 +1,4 @@
 interface:
   display_name: "Paper Formatting Assistant"
-  short_description: "论文排版助手，按学校或期刊规范排版 Word，修复上下标并用 Python 绘图"
-  default_prompt: "请用 $paper-formatting-assistant 按我提供的规范排版论文，修复上下标，如需绘图请用 Python 绘制并附源码。"
+  short_description: "论文排版助手，按规范排版 Word、修复上下标，用 Python 绘制可定制风格的科研图"
+  default_prompt: "请用 $paper-formatting-assistant 按我提供的规范排版论文，修复上下标。如需绘图，请用 Python 绘制，优先按我指定的风格，附上源码。"

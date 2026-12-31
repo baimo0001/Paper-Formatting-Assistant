@@ -7,6 +7,7 @@ import math
 import re
 import warnings
 from contextlib import contextmanager
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 
@@ -14,10 +15,19 @@ import matplotlib as mpl
 from baselines import KIND
 from matplotlib import font_manager as fm
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.colors import to_hex, to_rgba
 from matplotlib.figure import Figure
+from matplotlib.markers import MarkerStyle
 from matplotlib.text import Text
 
 WIDTH_MM = 146.6
+# Local design choices. These are not publisher-specified colour values.
+PALETTES = {
+    "journal": ("#185FA0", "#CE581B", "#007D74", "#8055A5", "#9C7100", "#AB4270"),
+    "mono": ("#202020", "#525252", "#333333", "#686868", "#101010", "#414141"),
+}
+LINESTYLES = ("solid", "dashed", "dashdot", "dotted", (0, (6, 2, 1, 2)), (0, (2, 1, 2, 3)))
+MARKERS = ("o", "s", "^", "D", "v", "P")
 OFFICE = Path("/Applications/Microsoft Word.app/Contents/Resources/DFonts")
 OFFICE_FILES = {
     "SimSun": ("Simsun.ttc",),
@@ -42,12 +52,112 @@ def _font(name):
     return name
 
 
+def _values(items, defaults):
+    if items is None:
+        return defaults
+    if isinstance(items, str):
+        items = (items,)
+    items = tuple(items)
+    if not items:
+        raise ValueError("自定义配色、线型或标记列表不能为空。")
+    return items
+
+
+def _white_contrast(color):
+    def linear(v):
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+    *rgb, alpha = to_rgba(color)
+    r, g, b = (linear(1 - alpha + alpha * channel) for channel in rgb)
+    return 1.05 / (0.05 + 0.2126 * r + 0.7152 * g + 0.0722 * b)
+
+
+@dataclass(frozen=True)
+class SeriesStyle:
+    """Use the same series index across panels, including when a group is absent."""
+
+    colors: tuple
+    linestyles: tuple
+    markers: tuple
+
+    def series(self, index, *, kind="curve", **overrides):
+        """Return ax.plot keyword arguments. Curves do not imply sampled observations."""
+        if kind not in ("curve", "line", "scatter"):
+            raise ValueError("kind 应为 curve、line 或 scatter。")
+        options = {
+            "color": self.colors[index % len(self.colors)],
+            "linestyle": "none" if kind == "scatter" else self.linestyles[index % len(self.linestyles)],
+            "marker": "none" if kind == "curve" else self.markers[index % len(self.markers)],
+        }
+        return options | overrides
+
+
 @contextmanager
-def paper_style(*, latin="Times New Roman", east_asia="SimSun", size_pt=10.5):
+def paper_style(
+    *,
+    latin="Times New Roman",
+    east_asia="SimSun",
+    size_pt=10.5,
+    style="journal",
+    colors=None,
+    linestyles=None,
+    markers=None,
+    linewidth=1.45,
+    marker_size=5.0,
+    grid="none",
+):
     """Keep the context active through export. Set east_asia=None for Latin-only figures."""
+    if style not in PALETTES or grid not in ("none", "x", "y", "both"):
+        raise ValueError("未知绘图风格或网格方向。")
+    if not all(math.isfinite(n) and n > 0 for n in (linewidth, marker_size, size_pt)):
+        raise ValueError("线宽、标记尺寸和字号均需为正数。")
+    palette = tuple(to_hex(c, keep_alpha=to_rgba(c)[3] < 1) for c in _values(colors, PALETTES[style]))
+    for c in palette:
+        if to_rgba(c)[3] == 0:
+            raise ValueError("数据系列不能使用完全透明的颜色。")
+        if _white_contrast(c) < 3:
+            warnings.warn(f"保留指定颜色 {c}。它与白底的对比较弱，请复核线宽及标记。", stacklevel=2)
+    design = SeriesStyle(palette, _values(linestyles, LINESTYLES), _values(markers, MARKERS))
+    for marker in design.markers:
+        MarkerStyle(marker)
+    n = math.lcm(len(palette), len(design.linestyles))
+    cycle = mpl.cycler(
+        color=[palette[i % len(palette)] for i in range(n)],
+        linestyle=[design.linestyles[i % len(design.linestyles)] for i in range(n)],
+    )
     latin = _font(latin)
     families = [latin, _font(east_asia)] if east_asia else [latin]
-    style = {
+    settings = {
+        "axes.prop_cycle": cycle,
+        "lines.linewidth": linewidth,
+        "lines.markersize": marker_size,
+        "lines.markeredgewidth": 0.75,
+        "lines.solid_capstyle": "round",
+        "lines.dash_capstyle": "butt",
+        "axes.grid": grid != "none",
+        "axes.grid.axis": "both" if grid == "none" else grid,
+        "axes.axisbelow": True,
+        "grid.color": "#E1E1E1",
+        "grid.linewidth": 0.5,
+        "grid.linestyle": "-",
+        "axes.labelpad": 5,
+        "xtick.direction": "out",
+        "ytick.direction": "out",
+        "xtick.major.width": 0.7,
+        "ytick.major.width": 0.7,
+        "xtick.major.size": 3.0,
+        "ytick.major.size": 3.0,
+        "xtick.minor.visible": False,
+        "ytick.minor.visible": False,
+        "xtick.top": False,
+        "ytick.right": False,
+        "axes.spines.left": True,
+        "axes.spines.bottom": True,
+        "legend.handlelength": 2.6,
+        "legend.handletextpad": 0.65,
+        "legend.labelspacing": 0.48,
+        "legend.labelcolor": "black",
+        "image.cmap": "Greys" if style == "mono" else "viridis",
         "font.family": families,
         "font.size": size_pt,
         "axes.labelsize": size_pt,
@@ -57,7 +167,7 @@ def paper_style(*, latin="Times New Roman", east_asia="SimSun", size_pt=10.5):
         "legend.frameon": False,
         "axes.spines.top": False,
         "axes.spines.right": False,
-        "axes.linewidth": 0.8,
+        "axes.linewidth": 0.7,
         "axes.unicode_minus": True,
         "text.usetex": False,
         "mathtext.fontset": "custom",
@@ -81,8 +191,8 @@ def paper_style(*, latin="Times New Roman", east_asia="SimSun", size_pt=10.5):
         "svg.fonttype": "path",
         "svg.hashsalt": "paper-figure",
     }
-    with mpl.rc_context(style):
-        yield
+    with mpl.rc_context(settings):
+        yield design
 
 
 def canvas(width_mm=WIDTH_MM, height_mm=82, *, layout="constrained"):
@@ -159,37 +269,56 @@ def export(fig, stem, *, formats=("png", "pdf"), dpi=600):
     return targets
 
 
-def read_xy(path, x, y):
+def read_columns(path, x, ys):
     """Keep original order and repeated measurements. Do not silently fix missing values."""
     with Path(path).open(encoding="utf-8-sig", newline="") as file:
         rows = csv.DictReader(file, strict=True)
         names = rows.fieldnames or []
-        if x == y or any(names.count(k) != 1 for k in (x, y)):
-            raise ValueError("请指定两个不同且唯一的 CSV 列名。")
-        xs, ys = [], []
+        keys = [x, *ys]
+        if not ys or len(set(keys)) != len(keys) or any(names.count(k) != 1 for k in keys):
+            raise ValueError("请指定不同且唯一的 CSV 列名。")
+        columns = [[] for _ in keys]
         for row in rows:
             try:
                 if None in row or None in row.values():
                     raise ValueError
-                a, b = float(row[x]), float(row[y])
-                if not math.isfinite(a) or not math.isfinite(b):
+                values = [float(row[k]) for k in keys]
+                if not all(math.isfinite(v) for v in values):
                     raise ValueError
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"请核对 CSV 第 {rows.line_num} 行的列数、缺失值或非数值。") from exc
-            xs.append(a)
-            ys.append(b)
-        if not xs:
+            for column, value in zip(columns, values, strict=True):
+                column.append(value)
+        if not columns[0]:
             raise ValueError("CSV 缺少数据行。")
-        return xs, ys
+        return tuple(columns)
+
+
+def read_xy(path, x, y):
+    return read_columns(path, x, [y])
 
 
 def main():
-    p = argparse.ArgumentParser(description="由两列数值绘制散点图或折线图，可导入本模块编写其他图。")
+    p = argparse.ArgumentParser(description="由同一横坐标下的一组或多组数值绘制散点图或折线图。")
     p.add_argument("csv", type=Path)
-    for name in ("x", "y", "xlabel", "ylabel"):
+    for name in ("x", "xlabel", "ylabel"):
         p.add_argument("--" + name, required=True)
+    p.add_argument("--y", nargs="+", required=True, help="按图例顺序指定同量纲的数据列")
+    p.add_argument("--labels", nargs="+", help="与数据列一一对应的图例名称")
     p.add_argument("-o", "--out", type=Path, required=True, help="不含扩展名的输出前缀")
-    p.add_argument("--kind", choices=("scatter", "line"), default="scatter")
+    p.add_argument(
+        "--kind",
+        choices=("scatter", "line", "curve"),
+        default="scatter",
+        help="散点、带标记的折线或无标记连线，均不平滑",
+    )
+    p.add_argument("--style", choices=tuple(PALETTES), default="journal")
+    p.add_argument("--colors", nargs="+", help="依次指定颜色，十六进制色值请加引号")
+    p.add_argument("--linestyles", nargs="+", choices=("solid", "dashed", "dashdot", "dotted"))
+    p.add_argument("--markers", nargs="+", help="散点或折线标记，如 o s ^")
+    p.add_argument("--linewidth", type=float, default=1.45)
+    p.add_argument("--marker-size", type=float, default=5.0)
+    p.add_argument("--grid", choices=("none", "x", "y", "both"), default="none")
     p.add_argument("--width-mm", type=float, default=WIDTH_MM)
     p.add_argument("--height-mm", type=float, default=82)
     p.add_argument("--size-pt", type=float, default=10.5)
@@ -199,18 +328,43 @@ def main():
     p.add_argument("--formats", nargs="+", default=["png", "pdf"])
     args = p.parse_args()
     try:
-        x, y = read_xy(args.csv, args.x, args.y)
-        if args.kind == "line" and len(x) < 2:
-            raise ValueError("折线图至少需要两个数据点。")
-        with paper_style(latin=args.latin, east_asia=args.east_asia, size_pt=args.size_pt):
+        x, *columns = read_columns(args.csv, args.x, args.y)
+        if args.labels and len(args.labels) != len(columns):
+            raise ValueError("图例名称数量必须与数据列数量一致。")
+        if args.kind != "scatter" and len(x) < 2:
+            raise ValueError("连线至少需要两个数据点。")
+        if (args.kind == "scatter" and args.linestyles) or (args.kind == "curve" and args.markers):
+            raise ValueError("散点图不使用线型，无标记曲线不使用点形。请核对 --kind 选项。")
+        if args.kind == "scatter" and any(
+            not m.strip() or m.lower() == "none" for m in args.markers or ()
+        ):
+            raise ValueError("散点图需要可见的点形。")
+        if len(columns) > len(MARKERS):
+            warnings.warn("系列较多，默认样式将重复，建议分面或另设颜色和标记。")
+        with paper_style(
+            latin=args.latin,
+            east_asia=args.east_asia,
+            size_pt=args.size_pt,
+            style=args.style,
+            colors=args.colors,
+            linestyles=args.linestyles,
+            markers=args.markers,
+            grid=args.grid,
+            linewidth=args.linewidth,
+            marker_size=args.marker_size,
+        ) as design:
             fig = canvas(args.width_mm, args.height_mm)
             ax = fig.subplots()
-            ax.plot(x, y, "o-" if args.kind == "line" else "o", color="black", ms=4, lw=1.1)
+            labels = args.labels or args.y
+            for i, y in enumerate(columns):
+                ax.plot(x, y, **design.series(i, kind=args.kind))
+            if len(columns) > 1 or args.labels:
+                ax.legend(ax.lines, labels, loc="best")
             ax.set(xlabel=args.xlabel, ylabel=args.ylabel)
             written = export(fig, args.out, formats=args.formats, dpi=args.dpi)
     except (OSError, ValueError, csv.Error, UserWarning) as exc:
         p.error(str(exc))
-    print(f"已按输入顺序绘制 {len(x)} 个点。", *written.values())
+    print(f"已按输入顺序绘制 {len(columns)} 组数据，每组 {len(x)} 个点。", *written.values())
 
 
 if __name__ == "__main__":
