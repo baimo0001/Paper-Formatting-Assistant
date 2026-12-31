@@ -43,6 +43,7 @@ def create(path):
             cell.width = Mm(mm)
             cell.text = row[j]
             cell.paragraphs[0].alignment = 1
+    doc.add_paragraph("表1-1中，负号和相邻数字应当同时上移，保持在同一高度。")
     doc.add_heading("1.2 Word 中的英文字体", 2)
     doc.add_paragraph(
         "对比章标题和首段中的 CO₂。选中标题中的字母 CO，字体栏应显示黑体。选中正文中的相同字母，"

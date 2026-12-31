@@ -2,11 +2,14 @@
 
 import re
 from collections import Counter
+from copy import deepcopy
 
 from baselines import CODE, SUP, field_runs, mark, reason
 from ooxml import (
     DOC,
     STYLES,
+    TEXT_FILL,
+    E,
     M,
     W,
     add,
@@ -14,7 +17,9 @@ from ooxml import (
     para_runs,
     prop,
     run_text,
+    set_attrs,
     split_run,
+    text_color,
     text_node,
     val,
 )
@@ -23,7 +28,17 @@ TNR, SONG, HEI = "Times New Roman", "宋体", "黑体"
 CHAPTER = re.compile(r"^第[一二三四五六七八九十百零〇\d]+章")
 LEVEL = re.compile(r"^(\d+\.\d+(?:\.\d+)?)(?=\s+\S)")
 TITLE = re.compile(r"(?:title|subtitle|标题|副标题|题名|论文题目|论文标题|论文题名)", re.IGNORECASE)
-CAP = re.compile(r"^(图|表)\s*([A-Z]?\d+[-–－]\d+|[A-Z]-?\d+)(?=\s|$)")
+HEADING = re.compile(r"(?:heading|标题)\s*([1-9])", re.IGNORECASE)
+HEADING_NAME = re.compile(
+    r"toc\s*heading|目录标题|[一二三四五六七八九]级标题|大标题|标题一（无序号）|英文无编号章标题",
+    re.IGNORECASE,
+)
+CAPTION_NAME = re.compile(r"(?:table |figure )?caption|题注|表题|图题", re.IGNORECASE)
+TABLE_NOTE = re.compile(
+    r"^(?:(?:表注|注释?|说明|(?:数据|资料)?来源)\s*\d*\s*[:：]|(?:Notes?|Source)[.:]\s|[a-z][)）、.]\s*|[a-z]\s+[\u4e00-\u9fff])"
+)
+CAP_NUMBER = re.compile(r"^(图|表)\s*([A-Z]?\d+[-–－]\d+|[A-Z]-?\d+)")
+CAP = re.compile(CAP_NUMBER.pattern + r"(?=\s|$)")
 KEY = re.compile(r"^(关键词\s*[:：]|key\s*words\s*[:：])", re.IGNORECASE)
 REF = re.compile(r"^\s*\[\d+\]")
 LABELS = {"摘要": "zh", "ABSTRACT": "en", "目录": "toc", "参考文献": "refs", "致谢": "thanks"}
@@ -45,7 +60,8 @@ RULES = {
     "kw": (12, SONG, "left", 20, 0, 0),
     "key": (12, TNR, "left", 20, 0, 0),
     "table": (10.5, SONG, None, 0, 0, 0),
-    "tc": (10.5, SONG, "center", 20, 0, 0),
+    "tc": (10.5, SONG, "center", 0, 0, 0),
+    "table_note": (10.5, SONG, "left", 0, 0, 0),
     "fc": (10.5, SONG, "center", 0, 20, 0),
     "note": (10.5, SONG, "both", 0, 0, 2),
     "ref": (12, SONG, "both", 0, 0, 2),
@@ -79,9 +95,11 @@ def classify(p, styles, section):
         return LABELS[compact]
     if re.fullmatch(r"附\s*录(?:\s*[A-Z](?:\s+.{1,60})?)?", s):
         return "appendix"
-    match = re.fullmatch(r"(?:heading|标题)\s*([1-9])", name, re.IGNORECASE)
+    match = HEADING.fullmatch(name)
     if match:
         return "h" + match[1] if int(match[1]) <= 3 else "skip"
+    if name in ("一级标题", "二级标题", "三级标题"):
+        return "h" + str("一二三".index(name[0]) + 1)
     level = val(p, "pPr/outlineLvl")
     if level in ("0", "1", "2"):
         return "h" + str(int(level) + 1)
@@ -93,8 +111,8 @@ def classify(p, styles, section):
             return "h" + str(num[1].count(".") + 1)
     if KEY.match(s):
         return "kw" if s.startswith("关键词") else "key"
-    if CAP.match(s) and (
-        name.lower() in ("caption", "题注") or (len(s) < 100 and not s.endswith(("。", "；", "！", "？")))
+    if (CAP_NUMBER.match(s) and CAPTION_NAME.fullmatch(name)) or (
+        CAP.match(s) and len(s) < 100 and not s.endswith(("。", "；", "！", "？"))
     ):
         return "tc" if s.startswith("表") else "fc"
     if section == "toc":
@@ -108,6 +126,35 @@ def classify(p, styles, section):
     if re.match(r"题名|副标题|quote|引文|题注|caption|署名|bibliography", name, re.IGNORECASE):
         return "skip"
     return "english" if section == "en" else "body"
+
+
+def table_caption(p, role, styles):
+    """Recognize a Word caption or a short table label immediately above a table."""
+    if role not in ("body", "english", "skip") or p.find(W + "pPr/" + W + "pPrChange") is not None:
+        return False
+    name = styles.get(val(p, "pPr/pStyle"), "")
+    if CAPTION_NAME.fullmatch(name):
+        return True
+    s = content(p).strip()
+    return (
+        role != "skip"
+        and len(s) < 100
+        and not s.endswith(("。", "！", "？", "；", "."))
+        and re.match(r"^(?:表\s*[A-Z]?\d+|Table\s+(?:\d+|[IVX]+))(?=[\s.：:\-－–]|$)", s, re.IGNORECASE)
+    )
+
+
+def table_note(p, styles):
+    name = styles.get(val(p, "pPr/pStyle"), "")
+    s = content(p).strip()
+    if TABLE_NOTE.match(s) or re.fullmatch("Table Note|表注", name, re.IGNORECASE):
+        return True
+    first = next((r for r in para_runs(p) if run_text(r).strip()), None)
+    return (
+        first is not None
+        and re.fullmatch("[a-z]", run_text(first).strip())
+        and val(first, "rPr/vertAlign") == SUP
+    )
 
 
 def blocks_for(pkg, body_only=False):
@@ -125,6 +172,16 @@ def blocks_for(pkg, body_only=False):
             role = "tbl" if state != "front" else "cover"
         else:
             continue
+        if blocks and blocks[-1][0].getnext() == x:
+            prev, kind = blocks[-1]
+            if role == "tbl" and table_caption(prev, kind, pkg.styles):
+                blocks[-1] = (prev, "tc")
+            if (
+                kind in ("tbl", "table_note")
+                and role in ("body", "english")
+                and table_note(x, pkg.styles)
+            ):
+                role = "table_note"
         blocks.append((x, role))
     return blocks
 
@@ -144,20 +201,103 @@ def latin_for(role):
     return TNR
 
 
-def named_title(p, pkg, fields):
-    """Keep a template's title layout while fixing the English font on its named title runs."""
+def heading_name(name):
+    return TITLE.fullmatch(name) or HEADING.fullmatch(name) or HEADING_NAME.fullmatch(name)
+
+
+def black_borders(pp):
+    """Keep the shape and weight of any title rules but remove accent colors."""
+    for edge in pp.findall(W + "pBdr/*"):
+        if edge.get(W + "color") or edge.get(W + "themeColor"):
+            set_attrs(edge, color="000000", themeColor=None, themeTint=None, themeShade=None)
+
+
+def black_heading_styles(pkg):
+    """Keep headings black when editing, including Word's linked character styles."""
+    ids = {sid for sid, name in pkg.styles.items() if heading_name(name) or CAPTION_NAME.fullmatch(name)}
+    for part in (STYLES, "word/stylesWithEffects.xml"):
+        if part not in pkg.names:
+            continue
+        for style in pkg.get(part).findall(W + "style"):
+            sid = style.get(W + "styleId")
+            linked = style.get(W + "type") == "character" and val(style, "link") in ids
+            if sid in ids or linked:
+                text_color(prop(style, "rPr"))
+                if (pp := style.find(W + "pPr")) is not None:
+                    black_borders(pp)
+    if "word/numbering.xml" in pkg.names:
+        for level in pkg.get("word/numbering.xml").iter(W + "lvl"):
+            rp = level.find(W + "rPr")
+            if val(level, "pStyle") in ids and rp is not None:
+                color = rp.find(W + "color")
+                if color is not None and (
+                    val(rp, "color") not in ("auto", "000000") or color.get(W + "themeColor")
+                ):
+                    text_color(rp)
+
+
+def named_title_style(p, pkg):
     if p.tag != W + "p" or p.find(W + "pPr/" + W + "pPrChange") is not None:
-        return False
+        return None
     sid = val(p, "pPr/pStyle")
     style = pkg.styles.get(sid, sid)
-    if not TITLE.fullmatch(style) and not re.fullmatch(r"(?:heading|标题)\s*[1-9]", style, re.IGNORECASE):
+    return style if heading_name(style) or CAPTION_NAME.fullmatch(style) else None
+
+
+def heading_color_checks(pkg, blocks):
+    """Report missing explicit black or protected heading text without editing it."""
+    root = pkg.get(DOC)
+    fields = field_runs(root)
+    loc = {p: f"{DOC}#p{i}" for i, p in enumerate(root.iter(W + "p"), 1)}
+    changes, protected = [], []
+    for p, role in blocks:
+        if role not in HEADS | {"tc", "fc"} and not (
+            role in ("cover", "skip") and named_title_style(p, pkg)
+        ):
+            continue
+        checks = [p.find(W + "pPr/" + W + "rPr")]
+        for r in para_runs(p):
+            if not run_text(r):
+                continue
+            if reason(r, fields, pkg.styles):
+                if loc[p] not in protected:
+                    protected.append(loc[p])
+            else:
+                checks.append(r.find(W + "rPr"))
+        for rp in checks:
+            if (
+                rp is None
+                or rp.find(TEXT_FILL) is not None
+                or val(rp, "color") != "000000"
+                or any(
+                    W + k in rp.find(W + "color").attrib
+                    for k in ("themeColor", "themeTint", "themeShade")
+                )
+            ):
+                changes.append(loc[p])
+                break
+    return {"heading_color_changes": changes, "protected_headings": protected}
+
+
+def named_title(p, pkg, fields):
+    """Preserve cover layout and higher heading levels, including Chinese-only titles."""
+    style = named_title_style(p, pkg)
+    if not style:
         return False
-    if not re.search("[A-Za-z]", content(p)):
-        return False
-    prop(prop(prop(p, "pPr"), "rPr"), "rFonts", ascii=HEI, hAnsi=HEI, asciiTheme=None, hAnsiTheme=None)
+    pp = prop(p, "pPr")
+    black_borders(pp)
+    latin = TNR if CAPTION_NAME.fullmatch(style) else HEI
+    has_latin = re.search("[A-Za-z0-9]", content(p))
+
+    def apply(rp):
+        text_color(rp)
+        if has_latin:
+            prop(rp, "rFonts", ascii=latin, hAnsi=latin, asciiTheme=None, hAnsiTheme=None)
+
+    apply(prop(pp, "rPr"))
     for r in para_runs(p):
         if run_text(r) and not reason(r, fields, pkg.styles):
-            prop(prop(r, "rPr"), "rFonts", ascii=HEI, hAnsi=HEI, asciiTheme=None, hAnsiTheme=None)
+            apply(prop(r, "rPr"))
     return True
 
 
@@ -175,7 +315,7 @@ def font(rp, size, east, latin=TNR, bold=None):
         cstheme=None,
         csTheme=None,
     )
-    prop(rp, "color", val="000000", themeColor=None, themeTint=None, themeShade=None)
+    text_color(rp)
     prop(rp, "sz", val=int(size * 2))
     prop(rp, "szCs", val=int(size * 2))
     prop(rp, "spacing", val=0)
@@ -185,17 +325,17 @@ def font(rp, size, east, latin=TNR, bold=None):
         prop(rp, "bCs", val=int(bold))
 
 
-def paragraph(pp, role, blank_before=False, single=False, after_table=False, blank_after=False):
+def paragraph(pp, role, blank_before=False, single=False, blank_after=False):
     kind = "tocentry" if role in ("toc1", "toc2", "toc3") else role
     size, east, align, before, after, indent = RULES[kind]
-    if blank_before and role in ("kw", "key", "tc", "picture"):
+    if blank_before and role in ("kw", "key", "picture"):
         before = 0
-    if after_table and role in ("body", "english"):
-        before = 20
     if blank_after and role == "fc":
         after = 0
     if role in HEADS or role in ("tc", "picture"):
         prop(pp, "keepNext", val=1)
+    if role in HEADS or role in ("tc", "fc"):
+        black_borders(pp)
     if role in HEADS:
         prop(pp, "keepLines", val=1)
     if role in OUTLINE:
@@ -267,7 +407,7 @@ def adjust_label(p, role, fields, styles):
         end = m.end()
         new = "附　录"
     else:
-        pat = {"h1": CHAPTER, "h2": LEVEL, "h3": LEVEL, "fc": CAP, "tc": CAP}.get(role)
+        pat = {"h1": CHAPTER, "h2": LEVEL, "h3": LEVEL, "fc": CAP_NUMBER, "tc": CAP_NUMBER}.get(role)
         if not pat or not (m := pat.match(s)):
             return
         start = m.end()
@@ -327,7 +467,7 @@ def style_p(p, role, pkg, fields, before="", after=""):
     pp = prop(p, "pPr")
     math = p.find(".//" + M + "oMath") is not None
     image = any(p.find(".//" + W + t) is not None for t in ("drawing", "object", "pict"))
-    paragraph(pp, role, before == "blank", math or image, before == "tbl", after == "blank")
+    paragraph(pp, role, before == "blank", math or image, after == "blank")
     kind = "tocentry" if role in ("toc1", "toc2", "toc3") else role
     size, east, *_ = RULES[kind]
     for r in para_runs(p):
@@ -340,13 +480,17 @@ def style_p(p, role, pkg, fields, before="", after=""):
         if not run_text(r):
             continue
         rp = prop(r, "rPr")
-        if val(rp, "rStyle").lower().startswith(("symbol", "公式")):
-            continue
-        if rp.find(W + "rFonts") is not None and re.search(
-            "symbol|ding[s]?|math", rp.find(W + "rFonts").get(W + "ascii", ""), re.IGNORECASE
+        fonts = rp.find(W + "rFonts")
+        if val(rp, "rStyle").lower().startswith(("symbol", "公式")) or (
+            fonts is not None
+            and re.search("symbol|ding[s]?|math", fonts.get(W + "ascii", ""), re.IGNORECASE)
         ):
+            if role in HEADS or role in ("tc", "fc"):
+                text_color(rp)
             continue
         bold = True if role in ("zh", "en") else (False if role in ("kw", "key") else None)
+        if role in ("tc", "fc") and CAPTION_NAME.fullmatch(pkg.styles.get(val(p, "pPr/pStyle"), "")):
+            bold = False
         font(rp, size, east, latin_for(role), bold)
     if role in ("kw", "key", "ref"):
         prefix_style(p, role, fields, pkg.styles)
@@ -395,6 +539,88 @@ def plain_table(table):
     return True
 
 
+def plain_blank(p):
+    """Do not edit breaks, fields, bookmarks, controls or empty list items."""
+    return (
+        all(c.tag in (W + "pPr", W + "r") for c in p)
+        and all(c.tag in (W + "rPr", W + "t") for r in p.findall(W + "r") for c in r)
+        and all(
+            p.find(W + "pPr/" + W + t) is None
+            for t in ("sectPr", "pPrChange", "pageBreakBefore", "numPr")
+        )
+        and p.find(".//" + W + "rPrChange") is None
+    )
+
+
+def table_edges(blocks):
+    """Yield prose adjacent to a top-level table, including its caption and notes."""
+    table_no = 0
+    for i, (table, role) in enumerate(blocks):
+        if role != "tbl":
+            continue
+        table_no += 1
+        if table.find(W + "tblPr/" + W + "tblpPr") is not None:
+            continue
+        for step, inside in [(-1, "tc"), (1, "table_note")]:
+            j = i + step
+            while 0 <= j < len(blocks) and blocks[j][1] == inside:
+                j += step
+            blanks = []
+            while 0 <= j < len(blocks) and blocks[j][1] == "blank" and plain_blank(blocks[j][0]):
+                blanks.append(blocks[j][0])
+                j += step
+            if not (0 <= j < len(blocks) and blocks[j][1] in ("body", "english", "item")):
+                continue
+            lo, hi = sorted((i, j))
+            if any(blocks[k][0].getnext() != blocks[k + 1][0] for k in range(lo, hi)):
+                continue
+            p = blocks[j][0]
+            if step < 0 and p.find(W + "pPr/" + W + "sectPr") is not None:
+                continue
+            if (
+                step > 0
+                and (br := p.find(W + "pPr/" + W + "pageBreakBefore")) is not None
+                and br.get(W + "val", "1") not in ("0", "off", "false")
+            ):
+                continue
+            yield table_no, "before" if step < 0 else "after", p, blanks
+
+
+def table_gaps(blocks, *, apply=False):
+    """One real 20 pt line. The surrounding prose retains zero paragraph spacing."""
+    changes = []
+    for number, side, prose, blanks in table_edges(blocks):
+        gap = blanks[0] if blanks else E.Element(W + "p")
+        if not apply and blanks:
+            gap = deepcopy(gap)
+        original = E.tostring(gap)
+        pp = prop(gap, "pPr")
+        prop(pp, "snapToGrid", val=0)
+        prop(pp, "keepNext", val=int(side == "before"))
+        prop(
+            pp,
+            "spacing",
+            before=0,
+            after=0,
+            beforeLines=None,
+            afterLines=None,
+            beforeAutospacing=0,
+            afterAutospacing=0,
+            line=400,
+            lineRule="exact",
+        )
+        if len(blanks) == 1 and original == E.tostring(gap):
+            continue
+        changes.append({"table": number, "side": side, "existing_lines": len(blanks)})
+        if apply:
+            if not blanks:
+                insert = prose.addnext if side == "before" else prose.addprevious
+                insert(gap)
+            for extra in blanks[1:]:
+                extra.getparent().remove(extra)
+    return changes
+
+
 def format_body(pkg, blocks, report):
     fields = field_runs(pkg.get(DOC))
     report["roles"] = dict(Counter(r for _, r in blocks))
@@ -405,6 +631,8 @@ def format_body(pkg, blocks, report):
         report["warnings"].append("首页只有一个前置段落或表格，沿用原版式。请确认是否为独立封面。")
     if not any(r not in ("cover", "blank") for _, r in blocks):
         raise ValueError("没有识别到正文。确认是纯正文片段时才使用 --body。")
+    black_heading_styles(pkg)
+    table_no = 0
     for i, (p, role) in enumerate(blocks):
         if role in ("cover", "skip") and named_title(p, pkg, fields):
             report.setdefault("title_font_adjustments", []).append(loc[p])
@@ -415,6 +643,7 @@ def format_body(pkg, blocks, report):
             report["needs_review"].append([loc[p], "特殊样式或无法判定，保留原版式"])
             continue
         if role == "tbl":
+            table_no += 1
             for cp in p.iter(W + "p"):
                 if any(
                     a.tag in (W + "txbxContent", W + "sdt", W + "ins", W + "del")
@@ -424,6 +653,14 @@ def format_body(pkg, blocks, report):
                 if classify(cp, pkg.styles, "body") != "skip":
                     style_p(cp, "table", pkg, fields)
             captioned = i > 0 and blocks[i - 1][1] == "tc"
+            if not captioned and len(p.findall(W + "tr")) > 1:
+                report["needs_review"].append(
+                    [f"正文第{table_no}张表", "表格上方未识别到紧邻的表题，请核对位置和分章编号"]
+                )
+            if captioned and not CAP.match(content(blocks[i - 1][0]).strip()):
+                report["needs_review"].append(
+                    [loc[blocks[i - 1][0]], "核对表题是否按章编号，编号与表题间空一全角或两半角"]
+                )
             if captioned and plain_table(p):
                 report.setdefault("three_line_tables", []).append(loc[blocks[i - 1][0]])
             tr = p.find(W + "tr")
@@ -458,6 +695,7 @@ def format_body(pkg, blocks, report):
                 report["needs_review"].append([loc[p], "关键词数量或分隔符"])
             if role == "key" and any(w.strip()[:1].islower() for w in tokens):
                 report["needs_review"].append([loc[p], "英文关键词首字母，保留专有名词大小写"])
+    table_gaps(blocks, apply=True)
     if STYLES in pkg.names and ("toc" in report["roles"] or "toc1" in report["roles"]):
         for style in pkg.get(STYLES).findall(W + "style"):
             m = re.fullmatch(r"(?:toc|目录)\s*([1-3])", val(style, "name"), re.IGNORECASE)

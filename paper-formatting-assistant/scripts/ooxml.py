@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from lxml import etree as E
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+TEXT_FILL = "{http://schemas.microsoft.com/office/word/2010/wordml}textFill"
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -57,6 +58,13 @@ def prop(parent, tag, **attrs):
             node = add(parent, tag)
     set_attrs(node, **attrs)
     return node
+
+
+def text_color(rp, rgb="000000"):
+    """An Office text fill or theme override can mask the literal RGB value."""
+    for old in rp.findall(TEXT_FILL) + rp.findall(W + "color")[1:]:
+        rp.remove(old)
+    prop(rp, "color", val=rgb, themeColor=None, themeTint=None, themeShade=None)
 
 
 def val(parent, path, default=""):

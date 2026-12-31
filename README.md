@@ -2,11 +2,13 @@
 
 一个用于 Word 论文的 Codex Skill。按学校或期刊规范排版，修复原生上下标，用 Python 绘制论文插图。处理 `CO₂` 时，将特殊字符 `₂` 换成普通数字 `2`，再应用 Word 下标。离子电荷和单位指数也能直接选中、修改和取消上下标。
 
-[下载 Skill](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/latest/download/paper-formatting-assistant.zip) · [查看技能说明](paper-formatting-assistant/SKILL.md) · [上下标样稿](examples/formatted.docx) · [绘图样稿](examples/mixing-demo.docx) · [外部规范示例](paper-formatting-assistant/references/journal-example.json)
+[下载最新源码及 Skill](https://github.com/baimo0001/Paper-Formatting-Assistant/archive/refs/heads/main.zip) · [查看技能说明](paper-formatting-assistant/SKILL.md) · [排版样稿](examples/formatted.docx) · [绘图样稿](examples/mixing-demo.docx) · [外部规范示例](paper-formatting-assistant/references/journal-example.json)
 
 ## 在 Word 里验证效果
 
 打开[示例文档](examples/formatted.docx)，选中第一章标题里 CO 右下方的数字 2。在 Word 的“开始”选项卡里，下标按钮应处于启用状态。取消下标，数字会回到基线。再分别选中标题和第一段中的 CO，对比两处字体。
+
+默认完整排版会把题名、各级标题与题注设为纯黑，并处理 Word 自带的蓝色主题样式。打开 Word 的“显示编辑标记”，可以看到表题前和表格后各有一个空段，均为固定 20 磅。若有附注，空行放在附注之后。重复排版不会累加空行。`fix` 只修上下标，保留原有颜色和间距。
 
 | 输入示例 | 文档中的实际处理 |
 | --- | --- |
@@ -71,7 +73,7 @@ python examples/make_figures.py outputs/mixing-demo
 2. 有学校、学院、期刊或会议规范时，以这些要求为准。助手阅读指南或模板，整理成本次专用的规则，再检查、应用和复核。可处理不同纸张、分节分栏、字体字号、行距、首行或悬挂缩进等。遇到特定模板，优先在副本中保留其结构。用户无需编写 JSON。
 3. 没有其他规范时，使用[天津大学本科生毕业设计（论文）2025 修订版排版核对表](paper-formatting-assistant/references/tju-2025.md)。默认正文为宋体小四、英文 Times New Roman，固定行距 20 磅，首行缩进 2 字符。论文题名和章节标题中的英文用黑体（SimHei）。英文摘要及其标签用 Times New Roman。只有明确指定天津大学本科届别时才新设学校页眉和分节页码。
 
-外部规范明确指定的字体优先。需要完整保留模板中的西文字体时，可在本次规则中关闭 `use_english_defaults`。示例双栏参数仅演示用法。具体要求见[外部规范操作说明](paper-formatting-assistant/references/external.md)。
+外部规范明确指定的字体、颜色和间距优先。可分别设置 `use_english_defaults` 和 `use_black_headings`。外部模式保留模板的表格间距，按需应用指定段距。示例双栏参数仅演示用法。具体要求见[外部规范操作说明](paper-formatting-assistant/references/external.md)。
 
 ## 不使用 Skill 也能运行
 
@@ -97,6 +99,7 @@ python paper-formatting-assistant/scripts/paper.py format manuscript.docx --prof
 ## 使用边界
 
 - 脚本在本地处理常规 DOCX，扫描正文、表格、普通文本框、页眉页脚、脚注和尾注。检查报告可能含稿件位置、样式名和书签等信息，建议随原稿妥善保管。
+- 默认排版报告的 `layout.heading_color_changes` 列出需要显式设黑的段落，`layout.table_gap_changes` 列出需要调整的表格间距。排版后复查 `result_layout` 中这两项应为空。含受保护内容的标题、浮动表格、失效交叉引用和特殊分页仍需结合原稿复核。
 - 遇到域、链接、代码、修订、内容控件和原生公式中的特殊上下标时，保留并报告。已有图片和嵌入对象中的文字需另查。新稿可使用[可编辑公式与三线表示例](paper-formatting-assistant/references/authoring.md)。
 - 标题识别依赖样式、编号和上下文。封面、无样式题名、参考文献体例、目录刷新、跨页图表、引文对应关系等需结合原稿复核。字体未安装时阅读器可能替换字体。交付前请在目标环境确认分页。
 - 仓库只包含规则摘要、工具和自制示例。各校或期刊的正式要求以适用于该稿件的版本为准。字符格式无法判断文本由谁撰写。

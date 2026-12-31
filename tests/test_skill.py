@@ -13,6 +13,7 @@ from docx.enum.section import WD_SECTION
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
+from lxml import etree as E
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "paper-formatting-assistant"
@@ -68,15 +69,21 @@ class SkillTests(unittest.TestCase):
         self.assertAlmostEqual(doc.sections[0].left_margin.mm, 35.7, delta=0.02)
         self.assertEqual(doc.paragraphs[1].paragraph_format.line_spacing.pt, 20)
         self.assertEqual(doc.paragraphs[1]._p.pPr.ind.get(qn("w:firstLineChars")), "200")
-        for j in (0, 2, 5, 7):
-            self.check_font(doc.paragraphs[j], HEI)
+        headings = [p for p in doc.paragraphs if p.style.name.startswith("Heading ")]
+        self.assertEqual(len(headings), 4)
+        for p in headings:
+            self.check_font(p, HEI)
+        self.assertEqual([p.text for p in doc.paragraphs].count(""), 2)
+        self.assertEqual(len(report["layout"]["table_gap_changes"]), 2)
+        self.assertEqual(report["result_layout"]["table_gap_changes"], [])
         self.check_font(doc.paragraphs[1], TIMES)
         self.assertTrue(doc.paragraphs[1].runs[1].font.subscript)
         self.assertEqual(doc.paragraphs[1].runs[1].text, "2")
         self.assertEqual(doc.paragraphs[1].runs[0]._r.rPr.rFonts.get(qn("w:eastAsia")), "宋体")
         self.assertTrue(doc.tables[0].cell(3, 0).paragraphs[0].runs[-1].font.superscript)
         with ZipFile(self.out) as actual, ZipFile(ROOT / "examples/formatted.docx") as expected:
-            self.assertEqual(actual.read("word/document.xml"), expected.read("word/document.xml"))
+            for part in ("word/document.xml", "word/styles.xml", "word/stylesWithEffects.xml"):
+                self.assertEqual(actual.read(part), expected.read(part))
 
     def test_title_and_english_abstract(self):
         doc = Document()
@@ -100,6 +107,193 @@ class SkillTests(unittest.TestCase):
         self.assertEqual(d.paragraphs[3].runs[0].text, "KEY WORDS:")
         self.assertEqual(d.paragraphs[4].runs[0].font.size.pt, 16)
         self.assertEqual(d.paragraphs[5].runs[0].font.size.pt, 14)
+
+    def test_black_titles_keep_styles_and_clear_theme_overrides(self):
+        d = Document()
+        d.add_heading("研究题名", 0)
+        d.add_paragraph("副标题 CO₂", style="Subtitle")
+        for level in range(1, 10):
+            d.add_heading("蓝色主题下的标题", level)
+        d.add_paragraph("表1-1　单位", style="Caption")
+        for p in d.paragraphs:
+            rp = p.runs[0]._r.get_or_add_rPr()
+            color = OxmlElement("w:color")
+            for key, value in {"val": "3366FF", "themeColor": "accent1", "themeTint": "AA"}.items():
+                color.set(qn("w:" + key), value)
+            rp.append(color)
+            rp.append(OxmlElement("w14:textFill"))
+        d.save(self.src)
+        source_styles = [p.style.style_id for p in d.paragraphs]
+        doc, report = self.format_doc()
+        self.assertEqual(source_styles, [p.style.style_id for p in doc.paragraphs])
+        self.assertEqual(len(report["layout"]["heading_color_changes"]), len(source_styles))
+        self.assertFalse(report["result_layout"]["heading_color_changes"])
+        for p in doc.paragraphs:
+            for props in [p._p.pPr.find(qn("w:rPr")), *[r._r.rPr for r in p.runs]]:
+                self.assertIsNone(props.find(qn("w14:textFill")))
+                self.assertEqual(dict(props.find(qn("w:color")).attrib), {qn("w:val"): "000000"})
+        with ZipFile(self.out) as package:
+            for name in ("word/styles.xml", "word/stylesWithEffects.xml"):
+                styles = E.fromstring(package.read(name))
+                for sid in [*source_styles, "TitleChar", "Heading1Char", "TOCHeading"]:
+                    style = styles.find(f"./{qn('w:style')}[@{qn('w:styleId')}='{sid}']")
+                    color = style.find(qn("w:rPr") + "/" + qn("w:color"))
+                    self.assertEqual(dict(color.attrib), {qn("w:val"): "000000"}, sid)
+                edge = styles.find(f"./{qn('w:style')}[@{qn('w:styleId')}='Title']/.//{qn('w:bottom')}")
+                self.assertEqual(edge.get(qn("w:color")), "000000")
+                self.assertIsNone(edge.get(qn("w:themeColor")))
+        self.assertTrue(doc.paragraphs[1].runs[-1].font.subscript)
+
+    def test_table_gaps_outside_caption_and_notes(self):
+        d = Document()
+        d.add_heading("第一章　单位", 1)
+        d.add_paragraph("正文甲。")
+        d.add_paragraph("表1-1　单位", style="Caption")
+        d.add_table(2, 2).cell(0, 0).text = "时间"
+        d.add_paragraph("注：时间以秒计。")
+        d.add_paragraph("a) 数值取整。")
+        d.add_paragraph("正文乙。")
+        d.add_table(2, 2).cell(0, 0).text = "流量"
+        d.add_paragraph("正文丙。")
+        d.save(self.src)
+        doc, report = self.format_doc()
+        self.assertEqual(len(report["layout"]["table_gap_changes"]), 4)
+        self.assertEqual(report["result_layout"]["table_gap_changes"], [])
+        layout = [
+            ("table" if x.tag == qn("w:tbl") else x.text)
+            for x in doc._element.body
+            if x.tag in (qn("w:p"), qn("w:tbl"))
+        ]
+        self.assertEqual(
+            layout,
+            [
+                "第一章　单位",
+                "正文甲。",
+                "",
+                "表1-1　单位",
+                "table",
+                "注：时间以秒计。",
+                "a) 数值取整。",
+                "",
+                "正文乙。",
+                "",
+                "table",
+                "",
+                "正文丙。",
+            ],
+        )
+        for p in doc.paragraphs[1:]:
+            fmt = p.paragraph_format
+            self.assertEqual((fmt.space_before.pt, fmt.space_after.pt), (0, 0))
+            self.assertEqual(fmt.line_spacing.pt, 20)
+            if p.text.startswith("表"):
+                self.assertTrue(fmt.keep_with_next)
+        self.assertEqual(len(doc.tables[0].cell(0, 0).paragraphs), 1)
+        again = self.folder / "second.docx"
+        self.invoke("format", self.out, "-o", again)
+        self.assertEqual(self.out.read_bytes(), again.read_bytes())
+
+    def test_existing_spaces_and_breaks(self):
+        d = Document()
+        d.add_paragraph("正文甲。")
+        d.add_paragraph()
+        d.add_paragraph()
+        d.add_paragraph("表 1　参数", style="Caption")
+        d.add_table(2, 2)
+        d.add_paragraph().paragraph_format.space_before = Pt(12)
+        d.add_paragraph("正文乙。")
+        d.add_page_break()
+        d.add_table(2, 2)
+        d.add_paragraph("下一节", style="Heading 2")
+        d.save(self.src)
+        doc, report = self.format_doc("--body")
+        self.assertEqual(
+            [item["existing_lines"] for item in report["layout"]["table_gap_changes"]], [2, 1]
+        )
+        self.assertEqual(len(doc.paragraphs), 7)
+        self.assertEqual(doc.paragraphs[1].paragraph_format.line_spacing.pt, 20)
+        self.assertEqual(doc.paragraphs[3].paragraph_format.space_before.pt, 0)
+        self.assertEqual(len(doc._element.findall(".//" + qn("w:br"))), 1)
+        self.assertEqual(doc.paragraphs[-1].paragraph_format.space_before.pt, 21)
+
+    def test_no_layout_edits_in_audit_or_fix(self):
+        d = Document()
+        d.add_heading("第一章　单位", 1)
+        d.add_paragraph("正文。")
+        d.add_table(2, 2)
+        d.add_paragraph("正文。")
+        d.save(self.src)
+        before = self.src.read_bytes()
+        self.invoke("audit", self.src, "--report", self.report)
+        self.assertEqual(before, self.src.read_bytes())
+        layout = json.loads(self.report.read_text(encoding="utf-8"))["layout"]
+        self.assertEqual(len(layout["table_gap_changes"]), 2)
+        self.assertEqual(layout["heading_color_changes"], ["word/document.xml#p1"])
+        self.invoke("fix", self.src, "-o", self.out)
+        self.assertEqual(before, self.out.read_bytes())
+
+    def test_journal_can_override_heading_color_and_table_spacing(self):
+        d = Document()
+        d.add_heading("论文题名", 0)
+        d.add_heading("研究方法", 1)
+        d.add_paragraph("正文。")
+        d.add_table(2, 2)
+        d.add_paragraph("正文。")
+        d.save(self.src)
+        opts = self.config(roles={"h1": {"color": "AB5511"}, "body": {"before_pt": 4, "after_pt": 6}})
+        doc, report = self.format_doc(*opts)
+        self.assertEqual(str(doc.paragraphs[0].runs[0].font.color.rgb), "000000")
+        self.assertEqual(str(doc.paragraphs[1].runs[0].font.color.rgb), "AB5511")
+        self.assertEqual(len(doc.paragraphs), 4)
+        self.assertEqual(doc.paragraphs[2].paragraph_format.space_after.pt, 6)
+        self.assertEqual(doc.paragraphs[3].paragraph_format.space_before.pt, 4)
+        self.assertFalse(report["result_layout"]["paragraph_changes"])
+
+    def test_chapter_numbering_color_and_protected_text(self):
+        d = Document()
+        h = d.add_heading("第一章　研究方法", 1)
+        link = OxmlElement("w:hyperlink")
+        link.set(qn("w:anchor"), "source")
+        link.append(h.add_run("（链接）")._r)
+        h._p.append(link)
+        lvl = d.part.numbering_part.element.find(".//" + qn("w:lvl"))
+        sid = lvl.find(qn("w:pStyle"))
+        if sid is None:
+            sid = OxmlElement("w:pStyle")
+            lvl.find(qn("w:numFmt")).addnext(sid)
+        sid.set(qn("w:val"), "Heading1")
+        rp = OxmlElement("w:rPr")
+        color = OxmlElement("w:color")
+        color.set(qn("w:val"), "4472C4")
+        color.set(qn("w:themeColor"), "accent1")
+        rp.append(color)
+        lvl.append(rp)
+        d.save(self.src)
+        doc, report = self.format_doc()
+        self.assertEqual(report["result_layout"]["protected_headings"], ["word/document.xml#p1"])
+        self.assertEqual(doc.paragraphs[0]._p.find(qn("w:hyperlink")).get(qn("w:anchor")), "source")
+        out = doc.part.numbering_part.element.find(
+            ".//" + qn("w:lvl") + "/" + qn("w:rPr") + "/" + qn("w:color")
+        )
+        self.assertEqual(dict(out.attrib), {qn("w:val"): "000000"})
+
+    def test_table_note_marker_and_chapter_caption(self):
+        d = Document()
+        d.add_paragraph("正文甲。")
+        d.add_paragraph("表1-1流量单位", style="Caption")
+        d.add_table(2, 2)
+        p = d.add_paragraph()
+        p.add_run("a").font.superscript = True
+        p.add_run("流量按标准状态计。")
+        d.add_paragraph("正文乙。")
+        d.save(self.src)
+        doc, _ = self.format_doc("--body")
+        self.assertEqual(
+            [p.text for p in doc.paragraphs],
+            ["正文甲。", "", "表1-1　流量单位", "a流量按标准状态计。", "", "正文乙。"],
+        )
+        self.assertTrue(doc.paragraphs[3].runs[0].font.superscript)
+        self.assertEqual(doc.paragraphs[2].runs[0].font.size.pt, 10.5)
 
     def test_only_scripts_and_idempotence(self):
         doc = Document()

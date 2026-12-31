@@ -7,7 +7,7 @@ from collections import Counter
 
 from baselines import CODE, field_runs, reason
 from layout import TITLE, classify, latin_for
-from ooxml import DOC, E, M, W, add, content, para_runs, prop, run_text, val
+from ooxml import DOC, E, M, W, add, content, para_runs, prop, run_text, text_color, val
 from pages import sections
 
 MARGINS = ("left", "right", "top", "bottom", "header", "footer", "gutter")
@@ -29,36 +29,30 @@ PARA = {
     "page_break_before",
     "clear_borders",
 }
-ROLES = {
+HEADING_ROLES = {
     "title",
     "subtitle",
-    "author",
-    "affiliation",
     "abstract_heading",
-    "abstract",
-    "keywords",
-    "body",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "h7",
-    "h8",
-    "h9",
+    "reference_heading",
+    "toc",
+    "appendix",
+    "thanks",
     "figure_caption",
     "table_caption",
     "caption",
+    *(f"h{i}" for i in range(1, 10)),
+}
+ROLES = HEADING_ROLES | {
+    "author",
+    "affiliation",
+    "abstract",
+    "keywords",
+    "body",
     "table",
-    "reference_heading",
     "reference",
-    "toc",
     "toc1",
     "toc2",
     "toc3",
-    "appendix",
-    "thanks",
     "item",
     "equation",
     "note",
@@ -89,6 +83,7 @@ TOP = {
     "paragraph_map",
     "manual_checks",
     "use_english_defaults",
+    "use_black_headings",
 }
 
 
@@ -145,8 +140,9 @@ def load_profile(path):
         raise ValueError("外部规则需要 name 标明来源。")
     if "source" in cfg and not isinstance(cfg["source"], str):
         raise ValueError("source 应是来源说明。")
-    if type(cfg.get("use_english_defaults", True)) is not bool:
-        raise ValueError("use_english_defaults 必须是布尔值。")
+    for key in ("use_english_defaults", "use_black_headings"):
+        if type(cfg.get(key, True)) is not bool:
+            raise ValueError(f"{key} 必须是布尔值。")
     if not isinstance(cfg.get("manual_checks", []), list) or any(
         not isinstance(c, str) for c in cfg.get("manual_checks", [])
     ):
@@ -222,7 +218,7 @@ def style_font(rp, s):
         for name in ("sz", "szCs"):
             prop(rp, name, val=round(s["size_pt"] * 2))
     if "color" in s:
-        prop(rp, "color", val=s["color"].upper(), themeColor=None, themeTint=None, themeShade=None)
+        text_color(rp, s["color"].upper())
     for k, tag in [("bold", "b"), ("italic", "i")]:
         if k in s:
             prop(rp, tag, val=int(s[k]))
@@ -419,6 +415,8 @@ def apply_custom(pkg, cfg):
             names.extend(
                 sorted(n for n in pkg.names if n.startswith("word/" + part) and n.endswith(".xml"))
             )
+    # Preserve legacy partial profiles where template defaults were disabled.
+    black = cfg.get("use_black_headings", cfg.get("use_english_defaults", True))
     for name in names:
         root = pkg.get(name)
         fields = field_runs(root)
@@ -437,6 +435,8 @@ def apply_custom(pkg, cfg):
             report["roles"][role] += 1
             report["locations"][loc] = role
             style = cfg["roles"].get(role, {})
+            if black and name == DOC and role in HEADING_ROLES:
+                style = {"color": "000000", **style}
             # A supplied font always wins. Otherwise apply the user's two Latin font defaults
             # only where there is English prose in the manuscript, leaving protected parts intact.
             if (

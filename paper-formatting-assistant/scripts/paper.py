@@ -10,7 +10,7 @@ from zipfile import BadZipFile
 
 from baselines import STORY, process
 from custom import apply_custom, load_profile
-from layout import REF, blocks_for, format_body
+from layout import REF, blocks_for, format_body, heading_color_checks, table_gaps
 from lxml import etree as E
 from ooxml import DOC, M, Package, W, content
 from pages import MARGINS, layout_pages, sections
@@ -18,7 +18,12 @@ from pages import MARGINS, layout_pages, sections
 
 def inspect_layout(pkg, blocks):
     body = pkg.get(DOC).find(W + "body")
-    stats = {"roles": dict(Counter(r for _, r in blocks)), "page_setup": []}
+    stats = {
+        "roles": dict(Counter(r for _, r in blocks)),
+        "page_setup": [],
+        "table_gap_changes": table_gaps(blocks),
+        **heading_color_checks(pkg, blocks),
+    }
     for sec in sections(body):
         size, mar = sec.find(W + "pgSz"), sec.find(W + "pgMar")
         page = sec.find(W + "pgNumType")
@@ -130,6 +135,10 @@ def run(args):
     elif args.mode != "fix":
         blocks = blocks_for(pkg, args.body)
         report["layout"] = inspect_layout(pkg, blocks)
+        if report["layout"]["protected_headings"]:
+            report["warnings"].append("标题或题注含受保护的域、链接等内容，请复核其显示颜色和编号。")
+        if any(r == "tbl" and t.find(W + "tblPr/" + W + "tblpPr") is not None for t, r in blocks):
+            report["warnings"].append("存在浮动表格，请按实际锚点和页面复核与正文的间距。")
     if args.mode == "format" and not profile:
         format_body(pkg, blocks, report)
         layout_pages(pkg, blocks, args.year, args.body, report)
@@ -149,6 +158,10 @@ def run(args):
                 raise ValueError("复查发现外部版式设置未稳定生效，请核对规则及文档结构。")
         elif args.mode == "format":
             report["result_layout"] = inspect_layout(new, blocks_for(new, args.body))
+            if report["result_layout"]["heading_color_changes"]:
+                raise ValueError("复查发现可编辑的标题或题注仍未明确设为黑色，请检查对应样式。")
+            if report["result_layout"]["table_gap_changes"]:
+                raise ValueError("复查发现表格与正文的间距未稳定生效，请核对表题、附注和分页。")
         with args.out.open("xb") as out:
             out.write(data)
     if args.report:
@@ -195,6 +208,16 @@ def main():
     if args.mode != "fix":
         print("排版依据", result["profile"].get("name", "内置默认规范（2025 修订版）"))
         print("识别结果", dict(result["layout"]["roles"]))
+        if not args.profile:
+            draft = result["layout"]
+            print(
+                "标题或题注设为黑色、表格间隔调整"
+                + ("（待处理）" if args.mode == "audit" else "（已处理）"),
+                len(draft["heading_color_changes"]),
+                "段，",
+                len(draft["table_gap_changes"]),
+                "处。",
+            )
         if args.profile:
             draft = result["layout"]
             print(
