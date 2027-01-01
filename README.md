@@ -2,13 +2,13 @@
 
 把 Word 稿件（DOCX）和学校模板或投稿指南发给 Codex，论文排版助手会按要求另存一份排版稿，并列出需要复核的位置。没有提供规范时，默认采用天津大学本科毕业论文的排版要求。你也可以只检查格式、只改上下标，或用 Python 绘制论文插图。
 
-[**下载 Skill 安装包**](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/latest/download/paper-formatting-assistant.zip) · [下载 Word 样稿](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/download/v1.2.1/formatted.docx) · [绘图样稿](examples/mixing-demo.docx) · [使用说明](paper-formatting-assistant/SKILL.md)
+[**下载 Skill 安装包**](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/latest/download/paper-formatting-assistant.zip) · [下载 Word 样稿](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/download/v1.2.2/formatted.docx) · [绘图样稿](examples/mixing-demo.docx) · [使用说明](paper-formatting-assistant/SKILL.md)
 
-> **[v1.2.1 更新说明](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/tag/v1.2.1)**
+> **[v1.2.2 更新说明](https://github.com/baimo0001/Paper-Formatting-Assistant/releases/tag/v1.2.2)** · [安装与升级](#安装与升级)
 >
-> 按默认规范排版时，题名、各级标题和题注都设为纯黑，避免 Word 主题把标题变成蓝色。普通表格与前后正文各空一行，重复排版不会累加空行。
+> 现在可以查出标题字号不对、把“固定值 20 磅”设成“最小值 20 磅”、首行少了缩进等问题。排版时会收窄超出栏宽的普通表格和独立图片。导出 PDF 后还能查找大段留白、公式编号缺失和页码链接错位。
 >
-> [升级](#安装与升级)后，对旧稿重新执行完整排版（`format`）即可应用这两项修复。`fix` 只处理上下标。
+> 论文仍按学校或期刊要求排版。复习手册需要保留紧凑版式时，可以指定“讲义模式”。
 
 ## 在 Word 里查看效果
 
@@ -50,6 +50,7 @@
 
 | 想做的事 | 可以直接发给 Codex 的请求 |
 | --- | --- |
+| 保留讲义的紧凑版式 | `$paper-formatting-assistant 用讲义模式整理这份复习资料，保留字号和分页设置，检查表格空行，逐页核对速查链接。` |
 | 只检查 | `$paper-formatting-assistant 按附件里的规范检查论文，列出问题所在段落和对应条款。先不改文件。` |
 | 只修上下标 | `$paper-formatting-assistant 只把特殊上下标字符转成 Word 原生上下标，保留原有字体、字号、颜色和间距，另存副本。` |
 | 按默认规范排版 | `$paper-formatting-assistant 按默认规范排版，检查标题颜色、中英文字体、表格空行、化学式和单位。` |
@@ -99,18 +100,36 @@ python examples/make_figures.py outputs/mixing-demo
 
 ## 用命令行处理 DOCX
 
-下载[完整源码](https://github.com/baimo0001/Paper-Formatting-Assistant/archive/refs/heads/main.zip)，在仓库根目录运行以下命令。处理已有 DOCX 只需 `lxml`。生成样稿和新写段落还需 `python-docx`，绘图另需 `matplotlib`。运行全部测试前，请安装依赖清单中的所有软件包。
+下载[完整源码](https://github.com/baimo0001/Paper-Formatting-Assistant/archive/refs/heads/main.zip)，在仓库根目录运行以下命令。处理已有 DOCX 只需 `lxml`。生成样稿和新写段落还需 `python-docx`，绘图另需 `matplotlib`。分页复查使用 `pdfplumber` 读取本机导出的 PDF。运行全部测试时，`tests/requirements.txt` 还会安装用于生成合成测试页的 `reportlab`。
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r tests/requirements.txt
 python examples/make_demo.py input.docx
 python paper-formatting-assistant/scripts/paper.py audit input.docx --report before.json
 python paper-formatting-assistant/scripts/paper.py fix input.docx -o fixed.docx
 python paper-formatting-assistant/scripts/paper.py format input.docx -o formatted.docx --report after.json
+python paper-formatting-assistant/scripts/paper.py audit formatted.docx --strict --report verified.json
 python -m unittest discover -s tests -v
 ```
 
 `audit` 只生成检查报告。`fix` 只修上下标。`format` 同时修复上下标并排版。上面的 `fixed.docx` 和 `formatted.docx` 都从同一份 `input.docx` 生成，便于比较。脚本会保留原稿，遇到同名输出文件时停止写入。
+
+### 讲义模式与分页复查
+
+带有速查页的讲义即使能跳到正确章节，页码数字也可能停留在旧位置。讲义模式保留原稿的纸型、页边距、字号、行高和分页设置，补齐表格空行，收紧部分段距和单元格留白。实际页数仍需在渲染后核对。
+
+```bash
+python paper-formatting-assistant/scripts/paper.py format notes.docx --handout -o handout.docx --report layout.json
+python paper-formatting-assistant/scripts/paper.py audit handout.docx --handout --strict --report verified-handout.json
+```
+
+把排版前后的文档用同一个 Word 或 LibreOffice 环境分别导出为 `notes.pdf` 和 `handout.pdf`，再运行下方命令。论文也可以使用同一套分页检查。
+
+```bash
+python paper-formatting-assistant/scripts/check_pages.py handout.docx handout.pdf --before notes.pdf --report pages.json
+```
+
+需要固定页数时，另加 `--expect-pages N`。`audit --strict` 遇到尚未解决的格式问题、`check_pages.py` 遇到需要复核的页面时，都会返回退出码 1。数字链接按物理页比较，分节重编号的文档还要核对印刷页码。报告字段和适用限制见[交稿复核](paper-formatting-assistant/references/review.md)。
 
 ### 使用其他学校或期刊的规则
 
@@ -124,7 +143,7 @@ python paper-formatting-assistant/scripts/paper.py format manuscript.docx --prof
 
 ## 交稿前的复核
 
-- **检查报告。** 默认排版报告中的 `layout.heading_color_changes` 列出需要明确设为黑色的段落，`layout.table_gap_changes` 列出需要调整的表格间距。排版后，`result_layout` 中的对应两项应为空。含域或链接的标题、浮动表格和失效交叉引用仍需逐处核对。
+- **检查报告。** 在 `review.unresolved` 查看待处理项目，按 `result_layout.typography` 中的段落位置核对实际格式和目标值。检查标题纯黑、正文中英文字体、表格前后各一行的间距，复核超宽对象和未能识别的封面表格。排版后还要检查实际页面。
 - **上下标和公式。** 脚本会扫描正文、表格、普通文本框、页眉页脚、脚注和尾注。域、链接、代码、修订、内容控件和原生公式中的特殊上下标会保留并报告。图片与嵌入对象中的文字需另查。撰写新稿时可参考[可编辑公式与三线表示例](paper-formatting-assistant/references/authoring.md)。
 - **页面与引用。** 标题识别依赖样式、编号和上下文。请在交稿所用的设备上确认字体和分页，检查封面、无样式题名、目录、跨页图表、参考文献体例和引文对应关系。缺少字体时，阅读器可能自动替换。
 - **稿件隐私。** 脚本在本地处理常规 DOCX。检查报告可能包含段落位置、样式名和书签等信息，请与原稿一起妥善保管。

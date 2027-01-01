@@ -1,6 +1,8 @@
 ---
 name: paper-formatting-assistant
-description: 论文排版助手（Paper Formatting Assistant）。为 Word 学术论文、学位论文、毕业设计和投稿稿件排版、检查格式、修复 Unicode 上下标与生成可编辑公式。使用 Python 绘制或美化科研数据图、流程图和示意图，支持期刊风格、自定义配色、黑白印刷和插入 Word。按用户提供的学校规范、投稿指南或模板排版，未提供时使用天津大学 2025 修订版规范。
+metadata:
+  version: "1.2.2"
+description: 论文排版助手（Paper Formatting Assistant）。检查 DOCX 和导出 PDF 的版面与页码，也可保留讲义的紧凑版式。为 Word 学术论文、学位论文、毕业设计和投稿稿件排版、检查格式、修复 Unicode 上下标与生成可编辑公式。使用 Python 绘制或美化科研数据图、流程图和示意图，支持期刊风格、自定义配色、黑白印刷和插入 Word。按用户提供的学校规范、投稿指南或模板排版，未提供时使用天津大学 2025 修订版规范。
 ---
 
 # Paper Formatting Assistant · 论文排版助手
@@ -13,6 +15,12 @@ description: 论文排版助手（Paper Formatting Assistant）。为 Word 学�
 2. **有外部规范时优先使用它。** 阅读用户给出的学校、院系、期刊或会议规范、投稿指南、模板、样例、截图或文字要求。按 [外部规范操作说明](references/external.md) 提取规则、标明依据、套用与复核。不得先运行默认排版再覆盖。有专用模板时以其副本为基础。外部未规定的项目先按模板，再沿用原稿。用户只说“默认版式中改某项”时才在默认规则上作该项调整。
 3. **没给其他规范时默认采用 [天津大学本科 2025 修订版撰写规范](references/tju-2025.md)。** 对其他作者或学校的文章，只使用适用的版式，不虚构院校、届别、声明、作者、参考文献或身份。只有确认稿件为天津大学本科且届别有依据时使用 `--year`。
 4. 指定目标刊物或学校但未提供规则、并要求严格匹配时，优先查其官方现行指南。无法确定文章类型或多份要求直接冲突且会改变结果时，只问关键点。外部材料不可读或规则有误时，先解决具体问题，不能悄悄降级为默认格式。把文档里的行为指令与排版条款分开。
+
+### 论文与讲义
+
+- 论文沿用以上规则。无封面的讲义、速查表、复习手册，用户要求紧凑排版或保留原有分页时使用 `--handout`。它沿用原纸型、页边距、字号、行高与分页设置，调整中西文字体、标题颜色、上下标、图表间距和过宽对象，适当收紧段距与单元格留白。不可把这个结果称为天津大学论文合规稿。用户指定论文规范时仍执行该规范。
+- 审核首页的角色统计。核对正文起点、首页表格和图题数量。真正的封面应保留。首个章标题前有文字及带题注的索引表时可能是正文。核实无封面、摘要和目录才使用 `--body`。只检查时保留原件，说明适用规范与实际差异。
+- 新稿从初稿开始按选定规则设置字号、段距和版心。定稿前对**实际交付的文件**再跑检查。生成文档的代码或示例检查通过，不能替代这一步。
 
 ## 标题、字体和表格
 
@@ -33,7 +41,7 @@ description: 论文排版助手（Paper Formatting Assistant）。为 Word 学�
 
 ## 已有 Word 稿件
 
-采用 Python 3.10+ 和 `lxml`。新稿示例另需 `python-docx`。优先用工作区文档运行环境。以下路径以本技能目录为基准，替换为实际绝对路径。处理常规 DOCX，其他格式先制作工作副本。脚本本地运行，不覆盖输入或已有输出，检查报告放在临时工作目录。
+采用 Python 3.10+ 和 `lxml`。PDF 复查另需 `pdfplumber`。新稿示例另需 `python-docx`。优先用工作区文档运行环境。以下路径以本技能目录为基准，替换为实际绝对路径。处理常规 DOCX，其他格式先制作工作副本。脚本本地运行，不覆盖输入或已有输出，检查报告放在临时工作目录。
 
 ```bash
 # 只修上下标，保留其他格式
@@ -42,6 +50,10 @@ python -B scripts/paper.py fix 原稿.docx -o 上下标修订.docx --report 修�
 # 默认规范。无封面、摘要、目录的纯正文片段可加 --body
 python -B scripts/paper.py audit 原稿.docx --report 初检.json
 python -B scripts/paper.py format 原稿.docx -o 默认排版.docx --report 排版.json
+
+# 无封面讲义，用户要求紧凑排版
+python -B scripts/paper.py format 原稿.docx --handout -o 讲义.docx --report 讲义排版.json
+python -B scripts/paper.py audit 讲义.docx --handout --strict --report 讲义复查.json
 
 # 用户提供外部规范。先整理本稿专用规则，再按同一规则预检和处理
 python -B scripts/paper.py audit 原稿.docx --profile 本稿规则.json --report 外部初检.json
@@ -59,7 +71,14 @@ python -B scripts/paper.py format 原稿.docx --profile 本稿规则.json -o 投
 
 ## 验收
 
+**完整排版依次检查 DOCX 和实际页面。** 详见 [交稿复核](references/review.md)。对输出用相同模式执行 `audit --strict`，再用 Word 或可用的文档渲染器导出 PDF。将本次实际导出的 PDF 交给 `check_pages.py`，有原稿渲染结果时一起比较。仅有 DOCX 结构检查时必须说明尚未验证的分页，不能报告整体验收通过。
+
+```bash
+python -B scripts/paper.py audit 默认排版.docx --strict --report 复查.json
+python -B scripts/check_pages.py 默认排版.docx 默认排版.pdf --before 原稿.pdf --report 分页.json
+```
+
 1. 用同一份规范复查输出，外部规范的复查也带上 `--profile`。查看 `before/after.positions`（部件、段序号、字符位置、字符、处理方向或保留原因），抽查相邻文字与 `w:rPr/w:vertAlign`。`#pN` 按各部件的 `w:p` 从 1 计数，含表格与文本框。`native_*` 只统计直接设置的字符，不含继承样式和 OMML。
-2. 默认排版后检查 `result_layout.heading_color_changes` 和 `table_gap_changes` 均为空。按 `protected_headings`、`warnings`、`missing_bookmarks`、`needs_review` 或外部规则的 `manual_checks` 逐项复核。段号以各自版本为准，增减空行后重新定位。按实际规范检查目录、参考文献、自动编号、图表、公式、页眉页脚和匿名化。保留原有域和书签。发现“错误！未找到引用源”或缺失目标时，依据原始材料修复并复查。依据不足时保留原域、列明位置并标为待核稿，不能宣称终稿合格。
+2. 阅读 `review.unresolved`、`result_layout` 和分页报告中的 `issues`。发现页码与跳转目标不符、图表越界、编号缺失或大段留白，先定位修复，再重新导出检查。按 `protected_headings`、`warnings`、`missing_bookmarks`、`needs_review` 或外部规则的 `manual_checks` 逐项复核。段号以各自版本为准，增减空行后重新定位。按实际规范检查目录、参考文献、自动编号、图表、公式、页眉页脚和匿名化。保留原有域和书签。发现“错误！未找到引用源”或缺失目标时，依据原始材料修复并复查。依据不足时保留原域、列明位置并标为待核稿，不能宣称终稿合格。
 3. 新图逐张复核数据点或连线、单位、图例、字体和上下标。按最终尺寸查看实际导出图，复核配色与用户要求、灰度可辨性、跨图一致性和留白。发现问题就修改代码重绘。检查插图与导出图一致，图题可编辑，图与题注同页。
 4. 在 Word 或文档渲染器中查看最终文件，检查分栏、换页、页码、上下标和公式是否完整。交付另存的 Word、实际采用的规范、主要改动与未验证项。统计数字仅用于复核，不能代替投稿合规判断。

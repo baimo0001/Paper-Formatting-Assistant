@@ -34,11 +34,17 @@ HEADING_NAME = re.compile(
     re.IGNORECASE,
 )
 CAPTION_NAME = re.compile(r"(?:table |figure )?caption|题注|表题|图题", re.IGNORECASE)
+CAPTION_SUFFIX = re.compile(r"(?:caption|题注|表题|图题)\s*\d*$", re.IGNORECASE)
 TABLE_NOTE = re.compile(
     r"^(?:(?:表注|注释?|说明|(?:数据|资料)?来源)\s*\d*\s*[:：]|(?:Notes?|Source)[.:]\s|[a-z][)）、.]\s*|[a-z]\s+[\u4e00-\u9fff])"
 )
 CAP_NUMBER = re.compile(r"^(图|表)\s*([A-Z]?\d+[-–－]\d+|[A-Z]-?\d+)")
 CAP = re.compile(CAP_NUMBER.pattern + r"(?=\s|$)")
+FIGURE_LABEL = re.compile(
+    r"^(?:图|fig(?:ure)?\.?)\s*(?:[A-Z]?\d+|[IVX]+)(?=[.：:\s、\-–－]|$)", re.IGNORECASE
+)
+TABLE_LABEL = re.compile(r"^(?:表|table)\s*(?:[A-Z]?\d+|[IVX]+)(?=[.：:\s、\-–－]|$)", re.IGNORECASE)
+EQUATION_NUMBER = re.compile(r"[（(]\s*(?:[A-Z]?\d+|[A-Z])(?:[-–.]\d+)*\s*[）)]")
 KEY = re.compile(r"^(关键词\s*[:：]|key\s*words\s*[:：])", re.IGNORECASE)
 REF = re.compile(r"^\s*\[\d+\]")
 LABELS = {"摘要": "zh", "ABSTRACT": "en", "目录": "toc", "参考文献": "refs", "致谢": "thanks"}
@@ -111,15 +117,18 @@ def classify(p, styles, section):
             return "h" + str(num[1].count(".") + 1)
     if KEY.match(s):
         return "kw" if s.startswith("关键词") else "key"
-    if (CAP_NUMBER.match(s) and CAPTION_NAME.fullmatch(name)) or (
-        CAP.match(s) and len(s) < 100 and not s.endswith(("。", "；", "！", "？"))
-    ):
+    if CAPTION_SUFFIX.search(name):
+        if FIGURE_LABEL.match(s):
+            return "fc"
+        if TABLE_LABEL.match(s):
+            return "tc"
+    if CAP.match(s) and len(s) < 100 and not s.endswith(("。", "；", "！", "？")):
         return "tc" if s.startswith("表") else "fc"
     if section == "toc":
         return "skip"
     if section == "refs":
         return "ref"
-    if p.find(".//" + M + "oMath") is not None and re.fullmatch(r"[（(]\d+-\d+[）)]", s):
+    if p.find(".//" + M + "oMath") is not None and EQUATION_NUMBER.fullmatch(s):
         return "eq"
     if p.find(W + "pPr/" + W + "numPr") is not None or re.match(r"(list|列表)", name, re.IGNORECASE):
         return "item"
@@ -139,8 +148,12 @@ def table_caption(p, role, styles):
     return (
         role != "skip"
         and len(s) < 100
-        and not s.endswith(("。", "！", "？", "；", "."))
-        and re.match(r"^(?:表\s*[A-Z]?\d+|Table\s+(?:\d+|[IVX]+))(?=[\s.：:\-－–]|$)", s, re.IGNORECASE)
+        and (not s.endswith(("。", "！", "？", "；", ".")) or CAP.match(s))
+        and re.match(
+            r"^(?:表\s*[A-Z]?\d+|Table\s+(?:\d+|[IVX]+))(?=[\s.：:\-－–]|$)",
+            s,
+            re.IGNORECASE,
+        )
     )
 
 
@@ -157,10 +170,50 @@ def table_note(p, styles):
     )
 
 
-def blocks_for(pkg, body_only=False):
+def unpaged_intro(body, styles):
+    """An index table with prose can precede the first chapter. Keep ambiguous covers intact."""
+    prose = exhibit = False
+    prev = None
+    for node in body:
+        if node.tag == W + "tbl":
+            exhibit |= prev == "tc"
+            prev = "tbl"
+            continue
+        if node.tag != W + "p":
+            continue
+        kind = classify(node, styles, "front")
+        if kind in START:
+            return kind == "h1" and prose and exhibit
+        s = content(node).strip()
+        if (
+            re.search(
+                r"封面|扉页|独创性声明|学位论文|毕业设计|毕业论文|指导教师|学号|学院[：:]|学生姓名",
+                s,
+            )
+            or re.search(r"cover|封面", styles.get(val(node, "pPr/pStyle"), ""), re.IGNORECASE)
+            or node.find(W + "pPr/" + W + "sectPr") is not None
+            or node.find(".//" + W + "br[@" + W + 'type="page"]') is not None
+        ):
+            return False
+        if (
+            kind == "body"
+            and TABLE_LABEL.match(s)
+            and len(s) < 100
+            and not s.endswith(("。", "！", "？", "."))
+        ):
+            kind = "tc"
+        elif kind == "body" and s and not CAP_NUMBER.match(s):
+            prose = True
+        if prev == "picture" and kind == "fc":
+            exhibit = True
+        prev = kind
+    return prose and exhibit
+
+
+def blocks_for(pkg, body_only=False, *, detect_intro=True):
     body = pkg.get(DOC).find(W + "body")
     blocks = []
-    state = "body" if body_only else "front"
+    state = "body" if body_only or (detect_intro and unpaged_intro(body, pkg.styles)) else "front"
     for x in body:
         if x.tag == W + "p":
             role = classify(x, pkg.styles, state)
@@ -174,13 +227,18 @@ def blocks_for(pkg, body_only=False):
             continue
         if blocks and blocks[-1][0].getnext() == x:
             prev, kind = blocks[-1]
+            # Punctuation alone cannot distinguish a complete caption from a prose reference.
+            if kind == "picture" and role in ("body", "english"):
+                label = content(x).strip()
+                if (
+                    FIGURE_LABEL.match(label)
+                    and len(label) < 160
+                    and (CAP.match(label) or not label.endswith(("。", "！", "？", ".")))
+                ):
+                    role = "fc"
             if role == "tbl" and table_caption(prev, kind, pkg.styles):
                 blocks[-1] = (prev, "tc")
-            if (
-                kind in ("tbl", "table_note")
-                and role in ("body", "english")
-                and table_note(x, pkg.styles)
-            ):
+            if kind in ("tbl", "table_note") and role in ("body", "english") and table_note(x, pkg.styles):
                 role = "table_note"
         blocks.append((x, role))
     return blocks
@@ -291,6 +349,7 @@ def named_title(p, pkg, fields):
 
     def apply(rp):
         text_color(rp)
+        prop(rp, "rFonts", eastAsia=SONG if latin == TNR else HEI, eastAsiaTheme=None)
         if has_latin:
             prop(rp, "rFonts", ascii=latin, hAnsi=latin, asciiTheme=None, hAnsiTheme=None)
 
@@ -619,6 +678,132 @@ def table_gaps(blocks, *, apply=False):
             for extra in blanks[1:]:
                 extra.getparent().remove(extra)
     return changes
+
+
+def figure_gaps(blocks, *, apply=False):
+    """Measure the outer edges only. Preserve captions next to their pictures."""
+    changes = []
+    for i, (p, kind) in enumerate(blocks):
+        if kind not in ("picture", "fc"):
+            continue
+        step = -1 if kind == "picture" else 1
+        j = i + step
+        if j < 0 or j >= len(blocks):
+            continue
+        adjacent, role = blocks[j]
+        if role not in ("body", "english", "item"):
+            continue
+        if (adjacent.getnext() if step < 0 else p.getnext()) != (p if step < 0 else adjacent):
+            continue
+        side = "before" if step < 0 else "after"
+        spacing = p.find(W + "pPr/" + W + "spacing")
+        if spacing is not None and spacing.get(W + side) == "400":
+            continue
+        changes.append({"block": i + 1, "side": side})
+        if apply:
+            prop(
+                prop(p, "pPr"),
+                "spacing",
+                **{side: 400, side + "Lines": None, side + "Autospacing": 0},
+            )
+    return changes
+
+
+def compact_spacing(node, role):
+    """Recover space for the required gaps without reducing type or line height."""
+    if role == "tbl":
+        for edge in ("top", "bottom"):
+            pad = node.find(W + "tblPr/" + W + "tblCellMar/" + W + edge)
+            if pad is not None and pad.get(W + "type") == "dxa" and int(pad.get(W + "w", "0")) > 35:
+                set_attrs(pad, w=35)
+        return
+    caps = {
+        "body": (40, 0),
+        "english": (40, 0),
+        "eq": (40, 60),
+        "h2": (140, 60),
+        "h3": (120, 60),
+    }
+    if role in caps:
+        spacing = node.find(W + "pPr/" + W + "spacing")
+        if spacing is not None:
+            for key, cap in zip(("before", "after"), caps[role]):
+                if int(spacing.get(W + key, "0")) > cap:
+                    spacing.set(W + key, str(cap))
+
+
+def format_handout(pkg, blocks):
+    """Keep the existing paper size, font sizes, line heights, headings and page starts."""
+    fields = field_runs(pkg.get(DOC))
+    black_heading_styles(pkg)
+    for block, role in blocks:
+        if role == "skip":
+            named_title(block, pkg, fields)
+            continue
+        compact_spacing(block, role)
+        if role in ("eq", "blank", "picture", "cover"):
+            continue
+        kind = "table" if role == "tbl" else role
+        heading = kind in HEADS or kind in ("tc", "fc")
+        east = RULES.get(kind, RULES["body"])[1]
+        for p in block.iter(W + "p") if role == "tbl" else [block]:
+            if role == "tbl" and (
+                classify(p, pkg.styles, "body") == "skip"
+                or any(
+                    a.tag
+                    in (W + "sdt", W + "txbxContent", W + "ins", W + "del", W + "moveFrom", W + "moveTo")
+                    for a in p.iterancestors()
+                )
+            ):
+                continue
+            if heading:
+                pp = prop(p, "pPr")
+                text_color(prop(pp, "rPr"))
+                black_borders(pp)
+                prop(pp, "keepNext", val=int(kind != "fc"))
+            for run in para_runs(p):
+                if reason(run, fields, pkg.styles) or not run_text(run):
+                    continue
+                rp = prop(run, "rPr")
+                if heading:
+                    text_color(rp)
+                fonts = rp.find(W + "rFonts")
+                if fonts is not None and re.search(
+                    "symbol|ding[s]?|math", fonts.get(W + "ascii", ""), re.IGNORECASE
+                ):
+                    continue
+                latin = latin_for(kind)
+                prop(
+                    rp,
+                    "rFonts",
+                    ascii=latin,
+                    hAnsi=latin,
+                    eastAsia=east,
+                    asciiTheme=None,
+                    hAnsiTheme=None,
+                    eastAsiaTheme=None,
+                )
+    # Do not stack the existing adjoining paragraph margins on top of the new line.
+    for _, side, prose, _ in table_edges(blocks):
+        key = "after" if side == "before" else "before"
+        prop(
+            prop(prose, "pPr"),
+            "spacing",
+            **{key: 0, key + "Lines": None, key + "Autospacing": 0},
+        )
+    for p, role in blocks:
+        if role == "tc":
+            prop(
+                prop(p, "pPr"),
+                "spacing",
+                before=0,
+                beforeLines=None,
+                beforeAutospacing=0,
+            )
+        if role == "picture":
+            prop(prop(p, "pPr"), "keepNext", val=1)
+    table_gaps(blocks, apply=True)
+    figure_gaps(blocks, apply=True)
 
 
 def format_body(pkg, blocks, report):

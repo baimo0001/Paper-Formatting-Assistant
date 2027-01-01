@@ -103,6 +103,8 @@ def add_figure(doc, png, caption, *, width_mm=146.6, alt="", caption_style=None)
     fmt.line_spacing = 1.0
     fmt.space_after = Pt(0)
     shape = p.add_run().add_picture(str(png), width=Mm(width_mm))
+    shape._inline.set("distL", "0")
+    shape._inline.set("distR", "0")
     if alt:
         shape._inline.docPr.set("descr", alt)
     label = doc.add_paragraph(style=caption_style)
